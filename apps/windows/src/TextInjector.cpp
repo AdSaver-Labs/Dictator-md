@@ -28,7 +28,7 @@ static bool deliver(const FocusTarget& target, const std::wstring& text, HWND ow
         if (!sameName) return fail(L"The original field changed during transcription.");
         if (target.hasValue) {
             Microsoft::WRL::ComPtr<IUIAutomationValuePattern> value;
-            if (FAILED(target.element->GetCurrentPatternAs(UIA_ValuePatternId,IID_PPV_ARGS(&value)))) return false;
+            if (FAILED(target.element->GetCurrentPatternAs(UIA_ValuePatternId,IID_PPV_ARGS(&value))) || !value) return false;
             BSTR current = nullptr;
             if (FAILED(value->get_CurrentValue(&current))) return false;
             const bool unchanged = target.elementValue == (current ? current : L"");

@@ -46,7 +46,7 @@ static FocusTarget captureTarget(HWND foreground) {
             SysFreeString(name);
             if (!target.password) {
                 Microsoft::WRL::ComPtr<IUIAutomationValuePattern> value;
-                if (SUCCEEDED(target.element->GetCurrentPatternAs(UIA_ValuePatternId,IID_PPV_ARGS(&value)))) {
+                if (SUCCEEDED(target.element->GetCurrentPatternAs(UIA_ValuePatternId,IID_PPV_ARGS(&value))) && value) {
                     BSTR text = nullptr;
                     if (SUCCEEDED(value->get_CurrentValue(&text))) {
                         target.hasValue = true; target.elementValue = text ? text : L"";
@@ -54,14 +54,14 @@ static FocusTarget captureTarget(HWND foreground) {
                     SysFreeString(text);
                 }
                 Microsoft::WRL::ComPtr<IUIAutomationTextPattern> text;
-                if (SUCCEEDED(target.element->GetCurrentPatternAs(UIA_TextPatternId,IID_PPV_ARGS(&text)))) {
+                if (SUCCEEDED(target.element->GetCurrentPatternAs(UIA_TextPatternId,IID_PPV_ARGS(&text))) && text) {
                     Microsoft::WRL::ComPtr<IUIAutomationTextRangeArray> selection;
                     int count = 0;
                     if (SUCCEEDED(text->GetSelection(&selection)) && selection &&
                         SUCCEEDED(selection->get_Length(&count)) && count == 1) selection->GetElement(0,&target.selection);
                 }
                 Microsoft::WRL::ComPtr<IUIAutomationTreeWalker> walker;
-                if (SUCCEEDED(automation->get_ControlViewWalker(&walker))) {
+                if (SUCCEEDED(automation->get_ControlViewWalker(&walker)) && walker) {
                     auto current = target.element;
                     for (int depth=0;depth<16 && current;++depth) {
                         CONTROLTYPEID type = 0;

@@ -50,6 +50,11 @@ std::wstring text(HWND window) {
 LRESULT CALLBACK editorProc(HWND w,UINT m,WPARAM wp,LPARAM lp) {
     if (m == WM_CREATE) CreateWindowExW(0,L"EDIT",L"prefix ",WS_VISIBLE|WS_CHILD|ES_MULTILINE,10,10,400,200,w,reinterpret_cast<HMENU>(1),GetModuleHandleW(nullptr),nullptr);
     if (m == WM_APP + 5) { SetForegroundWindow(w); SetFocus(GetDlgItem(w,1)); SendMessageW(GetDlgItem(w,1),EM_SETSEL,7,7); return 0; }
+    if (m == WM_APP + 6) {
+        DestroyWindow(GetDlgItem(w,1));
+        HWND button=CreateWindowExW(0,L"BUTTON",L"Not a text editor",WS_VISIBLE|WS_CHILD,10,10,300,40,w,reinterpret_cast<HMENU>(1),GetModuleHandleW(nullptr),nullptr);
+        SetFocus(button); return 0;
+    }
     if (m == WM_CLOSE) { DestroyWindow(w); return 0; }
     if (m == WM_DESTROY) { PostQuitMessage(0); return 0; }
     return DefWindowProcW(w,m,wp,lp);
@@ -74,6 +79,15 @@ struct Process {
     }
     void focus() { AllowSetForegroundWindow(process.dwProcessId); SetForegroundWindow(window); SendMessageW(window,WM_APP+5,0,0); pump(); }
 };
+void unsupportedPatterns() {
+    wchar_t exe[32768]{}; GetModuleFileNameW(nullptr,exe,32768);
+    Process app;
+    app.start(L"\""+std::wstring(exe)+L"\" --editor unsupported",L"DictatorTestEditor",L"unsupported");
+    app.focus(); SendMessageW(app.window,WM_APP+6,0,0); pump();
+    auto target=FocusTracker().captureCurrentTarget();
+    check(target.foregroundWindow==app.window && !target.nativeEdit,"capture non-editable accessibility provider without crash");
+    check(!target.hasValue && !target.selection,"unsupported accessibility patterns remain optional");
+}
 std::vector<float> wav(const std::filesystem::path& path) {
     std::ifstream file(path,std::ios::binary);
     char header[12]{}; file.read(header,12);
@@ -271,6 +285,7 @@ int wmain(int argc,wchar_t** argv) {
             hotkeys.unregister(shortcuts);
             check(hotkeys.registerCtrlAltSpace(shortcuts),"Ctrl Alt Space can replace shortcut");
             hotkeys.unregister(shortcuts); DestroyWindow(shortcuts);
+            unsupportedPatterns();
             insertion(L"English and \u0411\u044a\u043b\u0433\u0430\u0440\u0438\u044f");
         }
     } catch (const std::exception& e) { std::cerr << "FAIL " << e.what() << std::endl; status=1; }
