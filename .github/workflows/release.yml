@@ -117,6 +117,27 @@ jobs:
           Compress-Archive -Path build/windows-package/* -DestinationPath build/Dictator-md-windows-preview.zip -Force
           Get-FileHash build/Dictator-md-windows-preview.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  Dictator-md-windows-preview.zip" } | Set-Content -Encoding ASCII build/Dictator-md-windows-preview.zip.sha256
 
+      - name: Launch the extracted download before publishing
+        shell: pwsh
+        run: |
+          Expand-Archive build/Dictator-md-windows-preview.zip build/package-smoke -Force
+          $app = Start-Process (Resolve-Path build/package-smoke/Dictator-md.exe) -PassThru
+          try {
+            $visible = $false
+            for ($i = 0; $i -lt 50; $i++) {
+              Start-Sleep -Milliseconds 100
+              $app.Refresh()
+              if ($app.HasExited) { throw "Packaged app exited with code $($app.ExitCode)" }
+              if ($app.MainWindowHandle -ne 0) { $visible = $true; break }
+            }
+            if (-not $visible) { throw 'Packaged app did not open a window' }
+            if (-not $app.CloseMainWindow()) { throw 'Packaged window could not close normally' }
+            if (-not $app.WaitForExit(5000)) { throw 'Packaged app did not close cleanly' }
+            if ($app.ExitCode -ne 0) { throw "Packaged app exited with code $($app.ExitCode)" }
+          } finally {
+            if (-not $app.HasExited) { Stop-Process -Id $app.Id }
+          }
+
       - name: Upload Windows assets to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
