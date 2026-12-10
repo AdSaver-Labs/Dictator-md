@@ -82,6 +82,7 @@ void insertion(const std::wstring& payload) {
     other.start(L"\"" + std::wstring(exe) + L"\" --editor other",L"DictatorTestEditor",L"other");
     HWND owner = CreateWindowExW(0,L"STATIC",L"Clipboard owner",WS_OVERLAPPED,0,0,10,10,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
     original.focus();
+    std::cout << "Capturing original editor" << std::endl;
     auto target = FocusTracker().captureCurrentTarget();
     check(target.foregroundWindow == original.window,"capture original destination");
     other.focus();
@@ -131,7 +132,9 @@ void ui(const std::wstring& exe) {
         }
     }
     SendMessageW(app.window,WM_COMMAND,101,0); SendMessageW(app.window,WM_COMMAND,113,0); pump();
-    check(text(GetDlgItem(app.window,111)).find(L"model") != std::wstring::npos,"record without model provides setup error, not crash");
+    const auto status=text(GetDlgItem(app.window,111));
+    std::cout << "UI setup status: " << toUtf8(status) << std::endl;
+    check(status.find(L"model") != std::wstring::npos,"record without model provides setup error, not crash");
     DWORD exit=0; GetExitCodeProcess(app.process.hProcess,&exit); check(exit==STILL_ACTIVE,"app stays responsive without model or hotkey");
 }
 }

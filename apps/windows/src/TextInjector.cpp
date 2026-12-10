@@ -1,12 +1,13 @@
 #include "TextInjector.h"
+#include "AutomationThread.h"
 #include <cstring>
 
-bool TextInjector::insertText(const FocusTarget& target, const std::wstring& text, HWND owner, std::wstring* reason) const {
+static bool deliver(const FocusTarget& target, const std::wstring& text, HWND owner, std::wstring* reason) {
     const auto fail = [&](const wchar_t* message) { if (reason) *reason=message; return false; };
     if (text.empty() || target.password) return false;
     // A copy made while recognition was running belongs to the user, not us.
     if (GetClipboardSequenceNumber() != target.clipboardSequence) return fail(L"A newer clipboard copy was preserved.");
-    if (!putUnicodeTextOnClipboard(text, owner)) return fail(L"The clipboard is busy.");
+    if (!TextInjector::putUnicodeTextOnClipboard(text, owner)) return fail(L"The clipboard is busy.");
     DWORD pid = 0;
     const DWORD thread = GetWindowThreadProcessId(target.foregroundWindow, &pid);
     if (!thread || pid != target.processId || pid == GetCurrentProcessId() ||
@@ -34,7 +35,8 @@ bool TextInjector::insertText(const FocusTarget& target, const std::wstring& tex
             SysFreeString(current);
             if (!unchanged) return fail(L"The field contents changed during transcription.");
         }
-        if (FAILED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation)))) return false;
+        automation = createAutomation();
+        if (!automation) return fail(L"Windows UI Automation is unavailable.");
     }
     if (IsIconic(target.foregroundWindow)) ShowWindow(target.foregroundWindow, SW_RESTORE);
     const DWORD ownThread = GetCurrentThreadId();
@@ -86,6 +88,10 @@ bool TextInjector::insertText(const FocusTarget& target, const std::wstring& tex
         return fail(L"Windows blocked the paste shortcut.");
     }
     return true;
+}
+
+bool TextInjector::insertText(const FocusTarget& target, const std::wstring& text, HWND owner, std::wstring* reason) const {
+    return AutomationThread::shared().invoke([&] { return deliver(target,text,owner,reason); });
 }
 
 bool TextInjector::putUnicodeTextOnClipboard(const std::wstring& text, HWND owner) {

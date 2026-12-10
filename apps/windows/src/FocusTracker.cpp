@@ -1,8 +1,9 @@
 #include "FocusTracker.h"
+#include "AutomationThread.h"
 
-FocusTarget FocusTracker::captureCurrentTarget() const {
+static FocusTarget captureTarget(HWND foreground) {
     FocusTarget target;
-    target.foregroundWindow = GetForegroundWindow();
+    target.foregroundWindow = foreground;
     target.clipboardSequence = GetClipboardSequenceNumber();
     target.focusedControl = target.foregroundWindow;
 
@@ -11,6 +12,7 @@ FocusTarget FocusTracker::captureCurrentTarget() const {
     }
 
     const DWORD foregroundThread = GetWindowThreadProcessId(target.foregroundWindow, &target.processId);
+    if (target.processId == GetCurrentProcessId()) return target;
     GUITHREADINFO info = {};
     info.cbSize = sizeof(info);
     if (GetGUIThreadInfo(foregroundThread, &info) && info.hwndFocus) {
@@ -32,8 +34,9 @@ FocusTarget FocusTracker::captureCurrentTarget() const {
                 reinterpret_cast<LPARAM>(&target.selectionEnd), SMTO_ABORTIFHUNG, 150, nullptr);
         }
     }
-    Microsoft::WRL::ComPtr<IUIAutomation> automation;
-    if (SUCCEEDED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&automation)))) {
+    if (target.nativeEdit) return target;
+    auto automation = createAutomation();
+    if (automation && GetForegroundWindow() == foreground) {
         automation->GetFocusedElement(&target.element);
         if (target.element) {
             BOOL secure = FALSE;
@@ -73,4 +76,9 @@ FocusTarget FocusTracker::captureCurrentTarget() const {
     }
 
     return target;
+}
+
+FocusTarget FocusTracker::captureCurrentTarget() const {
+    const HWND foreground = GetForegroundWindow();
+    return AutomationThread::shared().invoke([foreground] { return captureTarget(foreground); });
 }

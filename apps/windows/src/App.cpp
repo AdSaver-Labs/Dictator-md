@@ -335,7 +335,7 @@ void App::loadHistory() {
 void App::command(int id, int notification) {
     if (id >= NAV_DICTATION && id <= NAV_SETTINGS) { setPage(id - NAV_DICTATION); return; }
     switch (id) {
-    case RECORD: toggleRecording(focus_.captureCurrentTarget()); break;
+    case RECORD: toggleRecording({}); break;
     case IDM_DICTATOR_TEST_INSERT: toggleRecording(trayTarget_); break;
     case CANCEL: cancelWork(); break;
     case COPY: setStatus(TextInjector::putUnicodeTextOnClipboard(windowText(control(TEXT)),window_) ? L"Transcript copied." : L"Clipboard is busy or transcript is empty. Try again."); break;
