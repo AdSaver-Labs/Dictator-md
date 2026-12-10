@@ -35,6 +35,10 @@ private:
     void paintDashboard(HDC dc);
     void positionNode();
     void recordActivity();
+    void updatePeriod();
+    int period_=1;
+    long long rangeWords_=0,rangeSeconds_=0,rangeCaptures_=0;
+    std::vector<std::pair<std::wstring,long long>> buckets_;
     bool nodeExpanded_=false, held_=false, holdMode_=false;
     void saveSettings();
     bool remember(const std::wstring& text);

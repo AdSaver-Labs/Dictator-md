@@ -126,6 +126,14 @@ HWND App::add(int id, int page, const wchar_t* type, const wchar_t* text, DWORD 
 HWND App::control(int id) const { for (const auto& c : controls_) if (c.id == id) return c.window; return nullptr; }
 
 void App::createControls() {
+    for(int page : {1,3}) {
+        HWND picker=add(160+page,page,L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL);
+        for(auto name : {L"Today",L"This week",L"Last 7 days",L"This month",L"This year",L"All time"})
+            SendMessageW(picker,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
+        SendMessageW(picker,CB_SETCURSEL,period_,0);
+    }
+    add(164,1,L"STATIC",L"");
+    add(165,3,L"STATIC",L"");
     add(105,-1,L"BUTTON",L"Vocabulary");
     add(150,4,L"STATIC",L"Personal vocabulary");
     add(151,4,L"EDIT",L"",WS_TABSTOP|WS_BORDER|ES_MULTILINE|ES_WANTRETURN|ES_AUTOVSCROLL|WS_VSCROLL);
@@ -181,6 +189,8 @@ void App::layout() {
     r.right = MulDiv(r.right,96,dpi_); r.bottom = MulDiv(r.bottom,96,dpi_);
     const int left = 220, margin = 28, x = left + margin, width = std::max(320L, r.right - x - margin);
     auto place = [&](int id,int x,int y,int w,int h) { MoveWindow(control(id),px(x),px(y),px(w),px(h),TRUE); };
+    place(161,x+width-148,30,148,220); place(163,x+width-148,30,148,220);
+    place(164,x,122,width,28); place(165,x,252,width,30);
     place(105,16,362,left-32,40);
     place(150,x,155,width,32); place(151,x,196,width,r.bottom-284); place(152,x,r.bottom-66,width,42);
     place(104,16,170,left-32,40);
@@ -214,6 +224,7 @@ void App::layout() {
 
 void App::setPage(int page) {
     page_ = page;
+    if(page==1 || page==3) updatePeriod();
     for (const auto& c : controls_) ShowWindow(c.window,c.page == -1 || c.page == page ? SW_SHOW : SW_HIDE);
     SetWindowTextW(control(TITLE),page==4 ? L"Vocabulary" : page==3 ? L"Dashboard" : page == 0 ? L"Dictation" : page == 1 ? L"History" : L"Settings");
     InvalidateRect(control(104),nullptr,TRUE); InvalidateRect(control(105),nullptr,TRUE);
@@ -282,6 +293,42 @@ void App::recordActivity() {
     add(L"Words",words); add(L"Captures",1); add(L"Seconds",static_cast<int>(audio_.size()/16000));
     InvalidateRect(window_,nullptr,FALSE);
 }
+void App::updatePeriod() {
+    time_t now=time(nullptr); tm today{}; localtime_s(&today,&now);
+    auto end=dayKey(today); tm first=today; first.tm_hour=12; first.tm_isdst=-1;
+    if(period_==1) first.tm_mday-=(first.tm_wday+6)%7;
+    if(period_==2) first.tm_mday-=6;
+    if(period_==3 || period_==4) first.tm_mday=1;
+    if(period_==4) first.tm_mon=0;
+    mktime(&first); auto start=period_==5 ? std::wstring{} : dayKey(first);
+    auto file=dataDir_/L"activity.ini";
+    std::vector<wchar_t> sections(1024);
+    while(GetPrivateProfileSectionNamesW(sections.data(),static_cast<DWORD>(sections.size()),file.c_str())==sections.size()-2) sections.resize(sections.size()*2);
+    long long words=0,seconds=0,captures=0;
+    buckets_.clear();
+    tm cursor=first;
+    int n=period_==0?1:period_==1||period_==2?7:period_==3?31:period_==4?12:0;
+    for(int i=0;i<n;++i){
+        if(period_==3 && cursor.tm_mon!=today.tm_mon) break;
+        auto k=dayKey(cursor); buckets_.push_back({period_==4?k.substr(0,7):k,0});
+        if(period_==4) cursor.tm_mon++; else cursor.tm_mday++;
+        cursor.tm_isdst=-1; mktime(&cursor);
+    }
+    for(auto key=sections.data();*key;key+=wcslen(key)+1) {
+        if(start.compare(key)>0 || end.compare(key)<0) continue;
+        auto v=GetPrivateProfileIntW(key,L"Words",0,file.c_str()); words+=v;
+        auto bucket=std::wstring(key).substr(0,period_==5?4:period_==4?7:10);
+        auto it=std::find_if(buckets_.begin(),buckets_.end(),[&](const auto& pair){return pair.first==bucket;});
+        if(it!=buckets_.end()) it->second+=v; else if(period_==5) buckets_.push_back({bucket,v});
+        seconds+=GetPrivateProfileIntW(key,L"Seconds",0,file.c_str());
+        captures+=GetPrivateProfileIntW(key,L"Captures",0,file.c_str());
+    }
+    auto summary=std::to_wstring(words)+L" words   |   "+std::to_wstring(captures)+L" dictations   |   "+std::to_wstring(seconds?words*60/seconds:0)+L" WPM";
+    rangeWords_=words; rangeSeconds_=seconds; rangeCaptures_=captures; std::sort(buckets_.begin(),buckets_.end());
+    InvalidateRect(window_,nullptr,TRUE);
+    for(int id : {164,165}) SetWindowTextW(control(id),summary.c_str());
+    for(int id : {161,163}) SendMessageW(control(id),CB_SETCURSEL,period_,0);
+}
 void App::paintDashboard(HDC dc) {
     RECT client{}; GetClientRect(window_,&client);
     int x=px(248), width=client.right-x-px(28), gap=px(12);
@@ -299,18 +346,24 @@ void App::paintDashboard(HDC dc) {
         SelectObject(dc,font); SetBkMode(dc,TRANSPARENT); SetTextColor(dc,color); DrawTextW(dc,s.c_str(),-1,&r,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS);
     };
     const wchar_t* names[]={L"Today's words",L"Weekly words",L"Average WPM",L"Dictations"};
-    int values[]={counts[today],week,seconds?static_cast<int>(60LL*week/seconds):0,captures};
+    names[0]=L"Words"; names[1]=L"Speaking minutes";
+    long long values[]={rangeWords_,rangeSeconds_/60,rangeSeconds_?60*rangeWords_/rangeSeconds_:0,rangeCaptures_};
     for(int i=0;i<4;i++){RECT r{x+i*(width+gap)/4,px(155),x+(i+1)*(width+gap)/4-gap,px(246)};
         FillRect(dc,&r,surface_); InflateRect(&r,-px(10),-px(10)); label(r,names[i],smallFont_,MUTED); r.top+=px(26);label(r,std::to_wstring(values[i]),titleFont_,INK);}
-    RECT chart{x,px(262),client.right-px(28),client.bottom-px(28)}; FillRect(dc,&chart,surface_);
-    InflateRect(&chart,-px(16),-px(16)); label(chart,L"Weekly activity",font_,INK);
+    RECT chart{x,px(288),client.right-px(28),client.bottom-px(28)}; FillRect(dc,&chart,surface_);
+    InflateRect(&chart,-px(16),-px(16)); label(chart,L"Activity",font_,INK);
     const wchar_t* days[]={L"Mon",L"Tue",L"Wed",L"Thu",L"Fri",L"Sat",L"Sun"};
     HBRUSH yellow=CreateSolidBrush(YELLOW);
-    for(int i=0;i<7;i++){int left=chart.left+i*(chart.right-chart.left)/7,base=chart.bottom-px(25);
-        int h=static_cast<int>((long long)(base-chart.top-px(55))*counts[i]/peak);
-        RECT bar{left,base-h,left+px(20),base};FillRect(dc,&bar,yellow);
-        RECT lab{left,base+px(5),chart.right,chart.bottom};label(lab,days[i],smallFont_,MUTED);
-        lab.top=base-h-px(20);label(lab,std::to_wstring(counts[i]),smallFont_,INK);}
+    long long maximum=1; for(const auto& b:buckets_) maximum=std::max(maximum,b.second);
+    if(buckets_.empty()){RECT empty=chart;empty.top+=px(46); label(empty,L"No activity yet",smallFont_,MUTED);}
+    for(int i=0;i<static_cast<int>(buckets_.size());i++){int step=(chart.right-chart.left)/static_cast<int>(buckets_.size());
+        int left=chart.left+i*step,base=chart.bottom-px(25);
+        int h=static_cast<int>((base-chart.top-px(55))*buckets_[i].second/maximum);
+        RECT bar{left,base-h,left+std::max(1,std::min(px(24),step-2)),base};FillRect(dc,&bar,yellow);
+        RECT lab{left,base+px(5),left+step,chart.bottom};
+        auto name=buckets_[i].first; if(period_==1) name=days[i]; else if(period_!=5) name=name.substr(name.size()-2);
+        if(step>=px(32)||i%3==0) label(lab,name,smallFont_,MUTED);
+        if(step>=px(32)){lab.top=base-h-px(20);label(lab,std::to_wstring(buckets_[i].second),smallFont_,INK);}}
     DeleteObject(yellow);
 }
 
@@ -399,7 +452,7 @@ void App::finishWork() {
         model_ = result_.text; saveSettings(); setPage(0); setStatus(L"Model ready. Choose a language and start recording.");
     } else if (!result_.text.empty()) {
         latestText_ = result_.text;
-        recordActivity();
+        recordActivity(); updatePeriod();
         SetWindowTextW(control(TEXT),latestText_.c_str());
         const bool saved = remember(latestText_);
         std::wstring reason;
@@ -480,6 +533,10 @@ void App::loadHistory() {
 void App::command(int id, int notification) {
     if (id >= NAV_DICTATION && id <= NAV_SETTINGS) { setPage(id - NAV_DICTATION); return; }
     switch (id) {
+    case 161: case 163:
+        if(notification==CBN_SELCHANGE) { auto selected=SendMessageW(control(id),CB_GETCURSEL,0,0);
+            if(selected>=0 && selected<=5) {period_=static_cast<int>(selected); updatePeriod();} }
+        break;
     case 105: setPage(4); break;
     case 152: {
         auto updated=windowText(control(151)); auto tmp=dataDir_/L"vocabulary.tmp";

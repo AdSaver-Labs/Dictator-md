@@ -205,6 +205,15 @@ void ui(const std::wstring& exe) {
     std::ifstream vocabulary(directory / L"vocabulary.txt",std::ios::binary);
     std::string term; std::getline(vocabulary,term); check(term=="Hermes","save personal vocabulary"); vocabulary.close();
     SendMessageW(app.window,WM_COMMAND,104,0); check(text(GetDlgItem(app.window,110))==L"Dashboard","dashboard navigation");
+    WritePrivateProfileStringW(L"2000-01-03",L"Words",L"123", (directory/L"activity.ini").c_str());
+    SendMessageW(GetDlgItem(app.window,163),CB_SETCURSEL,5,0);
+    SendMessageW(app.window,WM_COMMAND,MAKEWPARAM(163,CBN_SELCHANGE),0);
+    check(text(GetDlgItem(app.window,165)).find(L"123 words")==0,"all-time includes previous years");
+    SendMessageW(app.window,WM_COMMAND,102,0);
+    check(text(GetDlgItem(app.window,164))==text(GetDlgItem(app.window,165)),"history and dashboard use same totals");
+    SendMessageW(GetDlgItem(app.window,161),CB_SETCURSEL,4,0);
+    SendMessageW(app.window,WM_COMMAND,MAKEWPARAM(161,CBN_SELCHANGE),0);
+    check(text(GetDlgItem(app.window,164)).find(L"0 words")==0,"this year excludes previous years");
     SendMessageW(app.window,WM_COMMAND,145,0); check(GetPrivateProfileIntW(L"Settings",L"HoldToTalk",0,settings.c_str())==1,"hold mode persists");
     SendMessageW(app.window,WM_COMMAND,145,0);
     SendMessageW(app.window,WM_COMMAND,101,0); SendMessageW(app.window,WM_COMMAND,113,0); pump();
