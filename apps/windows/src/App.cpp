@@ -4,6 +4,7 @@
 #include <commdlg.h>
 #include <commctrl.h>
 #include <dwmapi.h>
+#include <uxtheme.h>
 #include <shlobj.h>
 #include <algorithm>
 #include <fstream>
@@ -15,8 +16,22 @@ constexpr int NAV_DICTATION = 101, NAV_HISTORY = 102, NAV_SETTINGS = 103;
 constexpr int TITLE = 110, STATUS = 111, LANGUAGE = 112, RECORD = 113, CANCEL = 114, COPY = 115, TEXT = 116, METER = 117, RETRY = 118;
 constexpr int HISTORY_LIST = 120, HISTORY_TEXT = 121, HISTORY_COPY = 122, HISTORY_CLEAR = 123;
 constexpr int MODEL_LABEL = 130, DOWNLOAD = 131, BROWSE = 132, LANGUAGE_LABEL = 133, HISTORY_SAVE = 134, MIC_SETTINGS = 135, HOTKEY_LABEL = 136, UPDATE = 137;
+constexpr int LANGUAGE_EN = 142, LANGUAGE_BG = 143;
 constexpr UINT WM_WORK_DONE = WM_APP + 2;
 constexpr COLORREF BG = RGB(18,20,23), SURFACE = RGB(29,32,36), INK = RGB(237,239,242), MUTED = RGB(160,166,175), YELLOW = RGB(255,209,64);
+HFONT uiFont(int height,int weight) {
+    LOGFONTW spec{}; spec.lfHeight=height; spec.lfWeight=weight;
+    spec.lfCharSet=DEFAULT_CHARSET; spec.lfQuality=CLEARTYPE_QUALITY; spec.lfPitchAndFamily=FF_SWISS;
+    wcscpy_s(spec.lfFaceName,L"Segoe UI");
+    HFONT font=CreateFontIndirectW(&spec);
+    HDC dc=GetDC(nullptr); auto previous=SelectObject(dc,font);
+    wchar_t face[LF_FACESIZE]{}; GetTextFaceW(dc,LF_FACESIZE,face);
+    SelectObject(dc,previous); ReleaseDC(nullptr,dc);
+    if (_wcsicmp(face,L"Segoe UI") != 0) {
+        DeleteObject(font); wcscpy_s(spec.lfFaceName,L"Arial"); font=CreateFontIndirectW(&spec);
+    }
+    return font;
+}
 std::wstring windowText(HWND window) {
     std::wstring result(GetWindowTextLengthW(window) + 1, 0);
     GetWindowTextW(window, result.data(), static_cast<int>(result.size()));
@@ -35,6 +50,8 @@ int App::run(HINSTANCE instance, int showCommand) {
     wchar_t model[32768]{};
     GetPrivateProfileStringW(L"Settings", L"Model", L"", model, 32768, settingsPath_.c_str());
     model_ = model;
+    if (model_.empty() && std::filesystem::exists(dataDir_ / L"Models/ggml-medium-q5_0.bin"))
+        model_ = (dataDir_ / L"Models/ggml-medium-q5_0.bin").wstring();
     if (model_.empty() && std::filesystem::exists(dataDir_ / L"Models/ggml-small-q5_1.bin"))
         model_ = (dataDir_ / L"Models/ggml-small-q5_1.bin").wstring();
     int lang = GetPrivateProfileIntW(L"Settings", L"Language", 0, settingsPath_.c_str());
@@ -43,9 +60,9 @@ int App::run(HINSTANCE instance, int showCommand) {
     hotkeyChoice_ = GetPrivateProfileIntW(L"Settings", L"Hotkey", 0, settingsPath_.c_str());
     dpi_ = static_cast<int>(GetDpiForSystem());
     background_ = CreateSolidBrush(BG); surface_ = CreateSolidBrush(SURFACE);
-    font_ = CreateFontW(-px(17),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
-    titleFont_ = CreateFontW(-px(28),0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
-    smallFont_ = CreateFontW(-px(14),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+    font_ = uiFont(-px(17),FW_NORMAL);
+    titleFont_ = uiFont(-px(28),FW_BOLD);
+    smallFont_ = uiFont(-px(14),FW_NORMAL);
     icon_ = static_cast<HICON>(LoadImageW(instance,MAKEINTRESOURCEW(1),IMAGE_ICON,256,256,LR_SHARED));
     WNDCLASSW cls{};
     cls.lpfnWndProc = WindowProc; cls.hInstance = instance; cls.lpszClassName = L"DictatorMDWindowsMainWindow";
@@ -99,12 +116,13 @@ void App::createControls() {
     add(TITLE,-1,L"STATIC",L"Dictation");
     add(STATUS,-1,L"STATIC",L"Ready",SS_LEFT);
     add(LANGUAGE_LABEL,0,L"STATIC",L"Language");
-    HWND language = add(LANGUAGE,0,L"COMBOBOX",L"",WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL);
-    for (const auto* name : {L"Auto detect",L"English",L"Bulgarian"}) SendMessageW(language, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
-    SendMessageW(language, CB_SETCURSEL, language_ == "en" ? 1 : language_ == "bg" ? 2 : 0, 0);
+    add(LANGUAGE,0,L"BUTTON",L"Auto");
+    add(LANGUAGE_EN,0,L"BUTTON",L"English");
+    add(LANGUAGE_BG,0,L"BUTTON",L"Bulgarian");
     add(RECORD,0,L"BUTTON",L"Start recording");
     add(CANCEL,0,L"BUTTON",L"Cancel");
     add(METER,0,PROGRESS_CLASSW,L"",PBS_SMOOTH);
+    SetWindowTheme(control(METER),L"",L"");
     SendMessageW(control(METER),PBM_SETBARCOLOR,0,YELLOW);
     SendMessageW(control(METER),PBM_SETBKCOLOR,0,SURFACE);
     add(TEXT,0,L"EDIT",L"",WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL);
@@ -115,7 +133,7 @@ void App::createControls() {
     add(HISTORY_COPY,1,L"BUTTON",L"Copy selected");
     add(HISTORY_CLEAR,1,L"BUTTON",L"Clear history");
     add(MODEL_LABEL,2,L"STATIC",L"",SS_LEFT);
-    add(DOWNLOAD,2,L"BUTTON",L"Download model (190 MB)");
+    add(DOWNLOAD,2,L"BUTTON",L"Download a model...");
     add(BROWSE,2,L"BUTTON",L"Choose local model...");
     add(HOTKEY_LABEL,2,L"STATIC",L"Shortcut: not set");
     add(IDM_DICTATOR_SET_RIGHT_ALT,2,L"BUTTON",L"Right Alt");
@@ -137,7 +155,11 @@ void App::layout() {
     auto place = [&](int id,int x,int y,int w,int h) { MoveWindow(control(id),px(x),px(y),px(w),px(h),TRUE); };
     for (int i=0;i<3;++i) place(NAV_DICTATION+i,16,178+i*52,left-32,44);
     place(TITLE,x,30,width,42); place(STATUS,x,82,width,64);
-    place(LANGUAGE_LABEL,x,158,100,26); place(LANGUAGE,x+104,151,180,180);
+    place(LANGUAGE_LABEL,x,158,100,26);
+    const int languageWidth=(width-104-24)/3;
+    place(LANGUAGE,x+104,151,languageWidth,38);
+    place(LANGUAGE_EN,x+104+languageWidth+12,151,languageWidth,38);
+    place(LANGUAGE_BG,x+104+2*(languageWidth+12),151,languageWidth,38);
     place(RECORD,x,206,(width-12)*2/3,44); place(CANCEL,x+(width-12)*2/3+12,206,(width-12)/3,44);
     place(METER,x,264,width,6);
     place(TEXT,x,292,width,std::max(80L,r.bottom-382));
@@ -173,6 +195,8 @@ void App::refresh() {
     EnableWindow(control(CANCEL),!idle);
     EnableWindow(control(RETRY),idle && !audio_.empty());
     EnableWindow(control(LANGUAGE),idle);
+    EnableWindow(control(LANGUAGE_EN),idle);
+    EnableWindow(control(LANGUAGE_BG),idle);
     for (int id : std::initializer_list<int>{DOWNLOAD,BROWSE,IDM_DICTATOR_SET_RIGHT_ALT,IDM_DICTATOR_SET_F8,IDM_DICTATOR_SET_CTRL_ALT_SPACE,IDM_DICTATOR_CLEAR_HOTKEY})
         EnableWindow(control(id),idle);
     SetWindowTextW(control(HISTORY_SAVE),saveHistory_ ? L"Save history on this device: On" : L"Save history on this device: Off");
@@ -212,7 +236,8 @@ void App::toggleRecording(FocusTarget target) {
     target_ = target;
     target_.clipboardSequence = GetClipboardSequenceNumber();
     std::wstring error;
-    if (!capture_.start(error)) { setStatus(error); return; }
+    try { if (!capture_.start(error)) { setStatus(error); return; } }
+    catch (...) { setStatus(L"Not enough resources to start recording. Close unused apps and try again."); return; }
     audio_.clear();
     state_ = State::Recording; started_ = GetTickCount64();
     setStatus(L"Recording"); refresh(); MessageBeep(MB_OK);
@@ -234,13 +259,24 @@ void App::beginTranscription() {
 
 void App::download() {
     if (state_ != State::Ready) return;
-    if (MessageBoxW(window_,L"Download the 190 MB multilingual Whisper small model from Hugging Face? Once downloaded, dictation runs offline. English and Bulgarian are supported.",L"Download local model",MB_OKCANCEL|MB_ICONINFORMATION) != IDOK) return;
+    TASKDIALOG_BUTTON choices[] = {
+        {1001,L"Small - 190 MB\nFaster, with lower memory use. English and Bulgarian."},
+        {1002,L"Medium - 539 MB\nHigher accuracy, recommended for Bulgarian. Slower on older CPUs."}
+    };
+    TASKDIALOGCONFIG dialog{sizeof(dialog)};
+    dialog.hwndParent=window_; dialog.dwFlags=TDF_USE_COMMAND_LINKS|TDF_ALLOW_DIALOG_CANCELLATION;
+    dialog.pszWindowTitle=L"Download a local model"; dialog.pszMainInstruction=L"Choose your recognition model";
+    dialog.pszContent=L"Downloaded from Hugging Face and SHA-256 verified. Recognition runs offline. No audio is uploaded.";
+    dialog.cButtons=2; dialog.pButtons=choices; dialog.nDefaultButton=language_ == "en" ? 1001 : 1002;
+    int choice=0;
+    if (FAILED(TaskDialogIndirect(&dialog,&choice,nullptr,nullptr)) || (choice != 1001 && choice != 1002)) return;
+    const ModelTier tier=choice == 1002 ? ModelTier::Medium : ModelTier::Small;
     if (worker_.joinable()) worker_.join();
     state_ = State::Downloading; cancel_ = false; completed_ = false; progress_ = 0; refresh();
-    const auto destination = dataDir_ / L"Models/ggml-small-q5_1.bin";
-    worker_ = std::thread([this,destination] {
+    const auto destination = dataDir_ / L"Models" / modelFileName(tier);
+    worker_ = std::thread([this,destination,tier] {
         result_ = {};
-        try { if (downloadModel(destination,cancel_,progress_,result_.error)) result_.text = destination.wstring(); }
+        try { if (downloadModel(destination,cancel_,progress_,result_.error,tier)) result_.text = destination.wstring(); }
         catch (...) { result_.error = L"Download failed. Check free disk space and try again."; }
         result_.cancelled = cancel_.load(); completed_.store(true); PostMessageW(window_,WM_WORK_DONE,0,0);
     });
@@ -252,7 +288,7 @@ void App::finishWork() {
     const bool downloading = state_ == State::Downloading;
     state_ = State::Ready;
     if (closing_) { DestroyWindow(window_); return; }
-    if (result_.cancelled || cancel_) setStatus(L"Cancelled. Previous transcripts are unchanged.");
+    if (result_.cancelled || cancel_) { if (!downloading) audio_.clear(); setStatus(L"Cancelled. Previous transcripts are unchanged."); }
     else if (!result_.error.empty()) setStatus(result_.error);
     else if (downloading) {
         model_ = result_.text; saveSettings(); setPage(0); setStatus(L"Model ready. Choose a language and start recording.");
@@ -340,10 +376,11 @@ void App::command(int id, int notification) {
     case CANCEL: cancelWork(); break;
     case COPY: setStatus(TextInjector::putUnicodeTextOnClipboard(windowText(control(TEXT)),window_) ? L"Transcript copied." : L"Clipboard is busy or transcript is empty. Try again."); break;
     case RETRY: if (state_ == State::Ready && !audio_.empty()) { target_ = {}; target_.clipboardSequence = GetClipboardSequenceNumber(); beginTranscription(); } break;
-    case LANGUAGE: if (notification == CBN_SELCHANGE) {
-        const int index = static_cast<int>(SendMessageW(control(LANGUAGE),CB_GETCURSEL,0,0));
-        language_ = index == 1 ? "en" : index == 2 ? "bg" : "auto"; saveSettings();
-    } break;
+    case LANGUAGE: case LANGUAGE_EN: case LANGUAGE_BG:
+        if (state_ == State::Ready) {
+            language_ = id == LANGUAGE_EN ? "en" : id == LANGUAGE_BG ? "bg" : "auto"; saveSettings();
+            for (int language : {LANGUAGE,LANGUAGE_EN,LANGUAGE_BG}) InvalidateRect(control(language),nullptr,TRUE);
+        } break;
     case DOWNLOAD: download(); break;
     case BROWSE: selectModel(); break;
     case HISTORY_SAVE: saveHistory_ = !saveHistory_; saveSettings(); refresh(); break;
@@ -370,7 +407,8 @@ void App::drawButton(const DRAWITEMSTRUCT& item) {
     RECT r = item.rcItem;
     const int id = static_cast<int>(item.CtlID);
     FillRect(item.hDC,&r,id >= NAV_DICTATION && id <= NAV_SETTINGS ? surface_ : background_);
-    const bool accent = id == RECORD || id == DOWNLOAD || id == NAV_DICTATION + page_;
+    const bool accent = id == RECORD || id == DOWNLOAD || id == NAV_DICTATION + page_ ||
+        (id == LANGUAGE && language_ == "auto") || (id == LANGUAGE_EN && language_ == "en") || (id == LANGUAGE_BG && language_ == "bg");
     const bool enabled = !(item.itemState & ODS_DISABLED);
     COLORREF color = accent && enabled ? YELLOW : SURFACE;
     if (item.itemState & ODS_SELECTED) color = accent ? RGB(220,177,44) : RGB(45,49,56);

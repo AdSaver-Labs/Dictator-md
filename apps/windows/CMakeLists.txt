@@ -70,6 +70,7 @@ target_link_libraries(DictatorMDWindows PRIVATE
   comdlg32
   comctl32
   dwmapi
+  uxtheme
   gdi32
   user32
   shell32

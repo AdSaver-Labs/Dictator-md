@@ -170,7 +170,12 @@ jobs:
           path: build/windows/fixtures
 
       - name: Test Bulgarian transcription without translation
-        run: build/windows/WindowsTests.exe --bulgarian build/windows/ggml-small-q5_1.bin build/windows/fixtures/bg.wav
+        shell: pwsh
+        run: |
+          build/windows/WindowsTests.exe --download-medium build/windows/ggml-medium-q5_0.bin
+          if ($LASTEXITCODE -ne 0) { throw 'Medium model integrity test failed' }
+          build/windows/WindowsTests.exe --bulgarian build/windows/ggml-medium-q5_0.bin build/windows/fixtures/bg.wav
+          if ($LASTEXITCODE -ne 0) { throw 'Bulgarian recognition/delivery failed' }
 
       - name: Smoke test Windows executable launches
         shell: pwsh

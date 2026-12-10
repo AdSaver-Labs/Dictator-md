@@ -145,9 +145,9 @@ int wmain(int argc,wchar_t** argv) {
     int status=0;
     try {
         if (argc>=3 && std::wstring(argv[1])==L"--ui") ui(argv[2]);
-        else if (argc>=3 && std::wstring(argv[1])==L"--download") {
+        else if (argc>=3 && (std::wstring(argv[1])==L"--download" || std::wstring(argv[1])==L"--download-medium")) {
             std::atomic<bool> cancel{false}; std::atomic<int> progress{0}; std::wstring error;
-            check(downloadModel(argv[2],cancel,progress,error),"production model downloader size and SHA256 verification");
+            check(downloadModel(argv[2],cancel,progress,error,std::wstring(argv[1])==L"--download-medium" ? ModelTier::Medium : ModelTier::Small),"production model downloader size and SHA256 verification");
         } else if (argc>=4 && std::wstring(argv[1])==L"--bulgarian") {
             auto audio = wav(argv[3]); DictationPipeline pipeline;
             std::atomic<bool> cancel{false}; std::atomic<int> progress{0};
@@ -166,6 +166,11 @@ int wmain(int argc,wchar_t** argv) {
             }
             cancel=true;
             check(pipeline.transcribe(audio,argv[2],"en",cancel,progress).cancelled,"cancelled transcription cannot produce pasteable text");
+            cancel=false;
+            std::thread interrupt([&] { Sleep(150); cancel=true; });
+            auto cancelled=pipeline.transcribe(audio,argv[2],"en",cancel,progress);
+            interrupt.join();
+            check(cancelled.cancelled && cancelled.text.empty(),"in-flight recognition abort discards partial output");
         } else {
             check(fromUtf8(toUtf8(L"English \u0411\u044a\u043b\u0433\u0430\u0440\u0438\u044f"))==L"English \u0411\u044a\u043b\u0433\u0430\u0440\u0438\u044f","Unicode round trip");
             AudioCapture capture;

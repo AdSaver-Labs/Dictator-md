@@ -17,9 +17,11 @@ struct Hash {
 }
 
 bool downloadModel(const std::filesystem::path& destination, std::atomic<bool>& cancel,
-        std::atomic<int>& progress, std::wstring& error) {
-    constexpr size_t expectedSize = 190085487;
-    constexpr char expectedHash[] = "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb";
+        std::atomic<int>& progress, std::wstring& error, ModelTier tier) {
+    const size_t expectedSize = tier == ModelTier::Medium ? 539212467 : 190085487;
+    const char* expectedHash = tier == ModelTier::Medium
+        ? "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f"
+        : "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb";
     const auto part = std::filesystem::path(destination.wstring() + L".part");
     struct Cleanup { std::filesystem::path path; ~Cleanup() { std::error_code e; std::filesystem::remove(path, e); } } cleanup{part};
     error = L"Download failed. Check your connection, disk space and proxy settings, then retry.";
@@ -28,8 +30,8 @@ bool downloadModel(const std::filesystem::path& destination, std::atomic<bool>& 
     WinHttpSetTimeouts(session.value, 10000, 10000, 15000, 15000);
     Internet connection{WinHttpConnect(session.value, L"huggingface.co", INTERNET_DEFAULT_HTTPS_PORT, 0)};
     if (!connection.value) return false;
-    Internet request{WinHttpOpenRequest(connection.value, L"GET",
-        L"/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin",
+    const std::wstring url = std::wstring(L"/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/") + modelFileName(tier);
+    Internet request{WinHttpOpenRequest(connection.value, L"GET", url.c_str(),
         nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)};
     if (!request.value || cancel) return false;
     if (!WinHttpSendRequest(request.value, WINHTTP_NO_ADDITIONAL_HEADERS, 0, nullptr, 0, 0, 0) ||

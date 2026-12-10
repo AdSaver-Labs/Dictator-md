@@ -99,28 +99,31 @@ Release asset:
 
 ### Windows
 
-Windows is currently a preview, not the finished dictation product.
+Windows now has a functional local dictation path, with hardware acceptance and full Mac feature parity tracked separately.
 
 Working:
 
 - Native Win32 app window and tray support.
 - Manual hotkey setup after launch.
 - Foreground/focused-window capture.
-- Clipboard plus `SendInput` insertion path.
+- WASAPI microphone capture through pinned miniaudio.
+- Local whisper.cpp inference on a background worker; multilingual model download with pinned SHA-256.
+- English/Bulgarian/Auto selection, toggle recording, cancel, input level/progress and transcript recovery.
+- Original-target clipboard plus `SendInput` delivery, with UI Automation on a persistent MTA worker and native-edit safeguards.
+- Dictation/History/Settings UI, opt-in disk history, DPI-aware sizing and nonactivating recording indicator.
 - GitHub Release zip artifact.
 
 Not working yet:
 
-- Microphone capture.
-- Local Whisper transcription.
-- Settings/history/vocabulary UI.
-- Installer.
+- Mac analytics/vocabulary learning and advanced bilingual review parity.
+- Push-to-talk/custom key recorder (Windows currently uses toggle shortcuts).
+- Signed installer and automatic updater (the current release button opens GitHub).
 
 Release asset:
 
 - `Dictator-md-windows-preview.zip`
 
-Do not describe Windows as fully functional until microphone capture and local Whisper transcription are actually implemented and verified.
+Do not describe automated null-device tests as physical microphone proof, or native-editor delivery as universal compatibility. Keep recovery available. Do not call UI Automation providers on the window thread or change macOS code/signing to fix Windows.
 
 ### Mobile
 

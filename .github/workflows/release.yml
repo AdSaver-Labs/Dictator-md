@@ -73,29 +73,46 @@ jobs:
       - name: Build Windows app
         run: cmake --build build/windows
 
+      - name: Test Windows release before packaging
+        run: ctest --test-dir build/windows --output-on-failure
+
+      - name: Verify actual local transcription and delivery
+        shell: pwsh
+        run: |
+          build/windows/WindowsTests.exe --download build/windows/ggml-small-q5_1.bin
+          if ($LASTEXITCODE -ne 0) { throw 'Verified model download failed' }
+          build/windows/WindowsTests.exe --asr build/windows/ggml-small-q5_1.bin whisper.cpp/samples/jfk.wav
+          if ($LASTEXITCODE -ne 0) { throw 'Recognition/delivery release test failed' }
+
       - name: Package Windows zip
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path build/windows-package | Out-Null
           Copy-Item build/windows/Dictator-md.exe build/windows-package/Dictator-md.exe
+          Copy-Item build/windows/*.dll build/windows-package/
           Copy-Item apps/windows/README.md build/windows-package/README-Windows.md
+          Copy-Item LICENSE build/windows-package/LICENSE.txt
+          Copy-Item whisper.cpp/LICENSE build/windows-package/LICENSE-whisper.txt
+          Copy-Item apps/windows/resources/LICENSE-miniaudio.txt build/windows-package/
           @"
           Dictator-md for Windows
           =======================
 
-          This is the current native Windows preview build.
+          This build includes real microphone recording and offline transcription.
 
           How to run:
-          1. Extract this zip.
+          1. Close any older copy. Extract ALL files from this zip to a permanent folder.
           2. Double-click Dictator-md.exe.
-          3. The Dictator-md window should open.
-          4. Choose a hotkey manually in the app window or tray menu: Right Alt, F8, or Ctrl+Alt+Space.
-          5. Press the chosen hotkey to test insertion into the focused text box.
-          6. If you do not see a window, check the Windows taskbar and tray overflow menu near the clock.
+          3. In Settings, download the verified multilingual model (190 MB), or choose a local whisper.cpp .bin model.
+          4. Allow desktop microphone access in Windows Settings and select your default input device in Sound.
+          5. Choose a shortcut in the app: Right Alt, F8, or Ctrl+Alt+Space.
+          6. Click your text field. Press the shortcut once to record and again to transcribe.
+          7. Use Dictation > Copy transcript or History if the target cannot accept automatic paste.
 
-          Current limitation:
-          This Windows preview validates visible launch, tray, manual hotkey setup, focus tracking, and text insertion.
-          Real microphone capture + local Whisper transcription are still being ported.
+          Keep the included DLLs beside the executable. No compiler, API key, account or paid service is needed.
+          History is session-only unless explicitly saved locally in Settings. Audio is not saved or uploaded.
+          This is not complete Mac feature parity. See README-Windows.md for tested boundaries and limitations.
+          The app is currently unsigned. Use the official GitHub release and verify the checksum; do not disable security software globally.
           "@ | Set-Content -Encoding UTF8 build/windows-package/START-HERE.txt
           Compress-Archive -Path build/windows-package/* -DestinationPath build/Dictator-md-windows-preview.zip -Force
           Get-FileHash build/Dictator-md-windows-preview.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  Dictator-md-windows-preview.zip" } | Set-Content -Encoding ASCII build/Dictator-md-windows-preview.zip.sha256
@@ -110,7 +127,9 @@ jobs:
           append_body: true
           body: |
 
-            ### Windows preview
+            ### Windows local dictation
             This release includes `Dictator-md-windows-preview.zip`.
 
-            The Windows build currently validates visible launch, native tray support, manual hotkey setup, focused-window tracking, and text insertion path. Full microphone capture and local Whisper transcription are still being ported.
+            Real WASAPI microphone recording, offline Whisper transcription, English/Bulgarian/Auto, a dark/yellow Dictation/History/Settings interface, verified model download and transcript recovery. Extract all files, open the app, download the model in Settings and select a shortcut. Press once to record and again to transcribe.
+
+            No API key, subscription or compiler required. This first functional Windows release does not yet include every Mac feature; see the packaged README for limitations and the hardware acceptance checklist. Windows changes do not modify the macOS dictation engine or text-insertion path.

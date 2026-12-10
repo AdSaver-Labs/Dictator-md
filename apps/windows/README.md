@@ -50,7 +50,7 @@ ctest --test-dir build/windows --output-on-failure
 
 Visual Studio generator is also supported; use `--config Release`, `ctest -C Release`, and executables under `build/windows/Release/`.
 
-CMake uses the existing pinned whisper.cpp submodule and a SHA-256-pinned miniaudio header. The executable statically links the C++ runtime and recognition libraries. Do not change macOS code, bundle identity or signing for Windows development.
+CMake uses the existing pinned whisper.cpp submodule and a SHA-256-pinned miniaudio header. The C++ runtime is static; bundled recognition DLLs select a compatible optimized CPU backend at runtime. Keep those DLLs beside the executable. Do not change macOS code, bundle identity or signing for Windows development.
 
 The CI test runner exercises repeated audio callback start/stop using miniaudio's null device, real Whisper transcription, external-process paste readback, changed-focus/closed-target/new-clipboard safety, and visible UI layout. A null device is **not a physical microphone test**. See [the hardware acceptance checklist](../../docs/WINDOWS_MANUAL_TESTING.md).
 

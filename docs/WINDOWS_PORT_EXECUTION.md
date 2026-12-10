@@ -1,6 +1,6 @@
 # Dictator-md Windows Port Execution
 
-Status: native Windows prototype scaffold started. The macOS app is still the working reference product.
+Status: Windows local recording/transcription implementation replaces the placeholder scaffold. The macOS app remains the reference for complete product parity.
 
 The Windows version should not be a rushed rewrite. It should share product behavior with macOS while using native Windows APIs for the parts that must feel system-level.
 
@@ -85,22 +85,24 @@ Phase 4: Packaging
 - Do not block dictation on UI polish.
 - Do not start mobile work before the shared history/vocabulary schema is stable.
 
-## Current Gap
+## December 2026 Implementation
 
-Windows now has a native CMake/Win32 tray scaffold under `apps/windows`.
+Implemented from local Mac Codex in `apps/windows`, without changing the Mac recognition, paste, hotkey, permissions or signing code:
 
-Implemented in the scaffold:
-- Hidden message window.
-- Tray icon and menu.
-- Prototype hotkey registration with Right Alt first and safer fallback shortcuts after that.
-- Focus target capture at dictation start.
-- Clipboard plus `Ctrl+V` text insertion path.
-- GitHub Actions Windows build job.
+- Native visible dark/yellow window, Dictation/History/Settings navigation, model selection/download, manual shortcut setup after launch, optional persisted history and tray controls.
+- WASAPI input through hash-pinned miniaudio, resampled to mono 16 kHz, bounded ten-minute capture and input-level feedback. No audio files are saved.
+- Existing whisper.cpp submodule runs on a joined background worker with cancellation, model reuse, explicit non-translation, EN/BG/Auto settings, Unicode-safe file loading, and compatible CPU backend selection.
+- The model download is explicitly initiated, streamed to a partial file, bounded by expected size, SHA-256 verified and atomically moved into place. There is no cloud transcription.
+- The original destination is frozen at recording start. Native fields guard original text/selection; UI Automation fields guard identity/value/document when exposed. Closed/changed/protected targets and a newer manual clipboard copy prevent blind pasting. Text remains available in the app.
+- UI Automation stays on a persistent MTA worker with provider timeouts. Its originating apartment must outlive captured elements. Waiting callers service sent Windows activation/clipboard messages without reentering queued recording commands.
+- The indicator is a separate nonactivating window; it never becomes the paste destination. A named mutex prevents duplicate instances.
 
-Not implemented yet:
-- WASAPI microphone capture.
-- whisper.cpp inference binding.
-- Real settings/history UI.
-- Installer, signing, and auto-start.
+### Release Gates
 
-The immediate next engineering step is to replace the prototype transcription string with WASAPI capture and local whisper.cpp inference, then test insertion in Notepad, browsers, chat boxes, and terminals.
+Windows CI must pass native build, dependency checks, repeated null-device audio lifecycle, invalid-input/silence/missing-model guards, selectable shortcut registration, Unicode round trips, external-process actual paste readback, changed-focus/closed-target/new-clipboard protections, visible UI launch/layout and real local ASR-to-editor tests. UI captures must be visually inspected. These are not physical microphone or universal third-party-editor proof.
+
+Package the executable **and all bundled recognition DLLs**, licenses and human setup instructions. Static MSVC runtime means no separate Visual C++ redistributable is required; recognition DLLs still must remain beside the executable. Do not ship source-only instructions to normal users.
+
+### Remaining Parity
+
+Hardware/AltGr-layout acceptance, browser/Electron app matrix, Mac statistics/vocabulary/advanced recognition policy, push-to-talk/custom key capture, signed installer, automatic updating and optional GPU acceleration remain separate work. Do not silently substitute a different shortcut or claim those features are already shipped.
