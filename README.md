@@ -131,13 +131,15 @@ Dictator-md checks GitHub Releases for newer versions. When an update is availab
 >
 > You only need to do this once. After that, the app opens normally.
 
-### Windows Preview
+### Windows 10/11 x64
 
 Download `Dictator-md-windows-preview.zip` from [Releases](https://github.com/AdSaver-Labs/Dictator-md/releases), extract it, and run `Dictator-md.exe`.
 
-The Windows build is currently a preview: visible app window, tray app, manual hotkey registration, focused-window tracking, and text insertion are wired. Real microphone capture and local Whisper transcription are still being ported, so the Windows build is not yet equivalent to the macOS dictation app. It opens first, then the tester chooses Right Alt, F8, or Ctrl+Alt+Space from the app window or tray menu.
+The Windows app now includes real microphone capture and offline Whisper transcription. Close any older copy and extract **all** files, including the recognition DLLs. In Settings, download Small (190 MB, faster) or Medium (539 MB, higher accuracy/Bulgarian), allow desktop microphone access in Windows, and select Right Alt, F8, or Ctrl+Alt+Space. The app opens before shortcut setup. Press once to record and again to transcribe.
 
-Or build from source:
+The zip retains its old `windows-preview` filename for compatibility, but no longer contains the placeholder-only shell. See the [Windows installation, controls and tested limitations](apps/windows/README.md). Mac analytics, vocabulary learning and automatic updates are not yet available on Windows.
+
+### Build a macOS distribution from source
 
 ```bash
 # Create a DMG after building
@@ -145,7 +147,7 @@ Or build from source:
 # Output: build/Dictator-md.dmg
 ```
 
-## Quick Start
+## Quick Start (macOS Source Build)
 
 ### Prerequisites
 
