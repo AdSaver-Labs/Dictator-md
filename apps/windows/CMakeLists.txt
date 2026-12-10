@@ -39,7 +39,7 @@ add_library(dictator_windows_core STATIC
   src/TextInjector.cpp src/ModelDownload.cpp src/HotkeyManager.cpp)
 target_include_directories(dictator_windows_core PUBLIC src PRIVATE "${MINIAUDIO_DIR}")
 target_compile_definitions(dictator_windows_core PUBLIC UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(dictator_windows_core PUBLIC whisper user32 ole32 uuid winhttp bcrypt)
+target_link_libraries(dictator_windows_core PUBLIC whisper user32 ole32 oleaut32 uuid winhttp bcrypt)
 
 add_executable(DictatorMDWindows WIN32
   src/App.cpp

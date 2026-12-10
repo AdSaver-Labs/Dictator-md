@@ -50,6 +50,8 @@ private:
     std::string language_ = "auto";
     State state_ = State::Ready;
     int page_ = 0, hotkeyChoice_ = 0;
+    int dpi_ = 96;
+    int px(int value) const { return MulDiv(value,dpi_,96); }
     bool saveHistory_ = false, closing_ = false;
     ULONGLONG started_ = 0;
     std::thread worker_;

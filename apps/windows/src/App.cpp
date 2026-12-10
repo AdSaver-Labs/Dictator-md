@@ -41,17 +41,20 @@ int App::run(HINSTANCE instance, int showCommand) {
     language_ = lang == 1 ? "en" : lang == 2 ? "bg" : "auto";
     saveHistory_ = GetPrivateProfileIntW(L"Settings", L"SaveHistory", 0, settingsPath_.c_str()) != 0;
     hotkeyChoice_ = GetPrivateProfileIntW(L"Settings", L"Hotkey", 0, settingsPath_.c_str());
+    dpi_ = static_cast<int>(GetDpiForSystem());
     background_ = CreateSolidBrush(BG); surface_ = CreateSolidBrush(SURFACE);
-    font_ = CreateFontW(-17,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
-    titleFont_ = CreateFontW(-28,0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
-    smallFont_ = CreateFontW(-14,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
-    icon_ = LoadIconW(instance, MAKEINTRESOURCEW(1));
+    font_ = CreateFontW(-px(17),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+    titleFont_ = CreateFontW(-px(28),0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+    smallFont_ = CreateFontW(-px(14),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+    icon_ = static_cast<HICON>(LoadImageW(instance,MAKEINTRESOURCEW(1),IMAGE_ICON,256,256,LR_SHARED));
     WNDCLASSW cls{};
     cls.lpfnWndProc = WindowProc; cls.hInstance = instance; cls.lpszClassName = L"DictatorMDWindowsMainWindow";
     cls.hCursor = LoadCursorW(nullptr, IDC_ARROW); cls.hbrBackground = background_; cls.hIcon = icon_;
     RegisterClassW(&cls);
+    RECT work{}; SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
     window_ = CreateWindowExW(0, cls.lpszClassName, L"Dictator-md", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-        CW_USEDEFAULT, CW_USEDEFAULT, 1040, 740, nullptr, nullptr, instance, this);
+        CW_USEDEFAULT, CW_USEDEFAULT, std::min(px(1040),static_cast<int>(work.right-work.left)),
+        std::min(px(740),static_cast<int>(work.bottom-work.top)), nullptr, nullptr, instance, this);
     if (!window_) return 1;
     BOOL dark = TRUE;
     DwmSetWindowAttribute(window_, 20, &dark, sizeof(dark));
@@ -117,7 +120,7 @@ void App::createControls() {
     add(HOTKEY_LABEL,2,L"STATIC",L"Shortcut: not set");
     add(IDM_DICTATOR_SET_RIGHT_ALT,2,L"BUTTON",L"Right Alt");
     add(IDM_DICTATOR_SET_F8,2,L"BUTTON",L"F8");
-    add(IDM_DICTATOR_SET_CTRL_ALT_SPACE,2,L"BUTTON",L"Ctrl + Alt + Space");
+    add(IDM_DICTATOR_SET_CTRL_ALT_SPACE,2,L"BUTTON",L"Ctrl+Alt+Space");
     add(IDM_DICTATOR_CLEAR_HOTKEY,2,L"BUTTON",L"Clear shortcut");
     add(HISTORY_SAVE,2,L"BUTTON",L"Save history on this device: Off");
     add(MIC_SETTINGS,2,L"BUTTON",L"Microphone permissions");
@@ -129,8 +132,9 @@ void App::createControls() {
 
 void App::layout() {
     RECT r{}; GetClientRect(window_,&r);
+    r.right = MulDiv(r.right,96,dpi_); r.bottom = MulDiv(r.bottom,96,dpi_);
     const int left = 220, margin = 28, x = left + margin, width = std::max(320L, r.right - x - margin);
-    auto place = [&](int id,int px,int py,int w,int h) { MoveWindow(control(id),px,py,w,h,TRUE); };
+    auto place = [&](int id,int x,int y,int w,int h) { MoveWindow(control(id),px(x),px(y),px(w),px(h),TRUE); };
     for (int i=0;i<3;++i) place(NAV_DICTATION+i,16,178+i*52,left-32,44);
     place(TITLE,x,30,width,42); place(STATUS,x,82,width,64);
     place(LANGUAGE_LABEL,x,158,100,26); place(LANGUAGE,x+104,151,180,180);
@@ -144,12 +148,12 @@ void App::layout() {
     place(MODEL_LABEL,x,154,width,70);
     place(DOWNLOAD,x,232,(width-12)/2,44); place(BROWSE,x+(width-12)/2+12,232,(width-12)/2,44);
     place(HOTKEY_LABEL,x,306,width,28);
-    place(IDM_DICTATOR_SET_RIGHT_ALT,x,348,(width-24)/3,42);
-    place(IDM_DICTATOR_SET_F8,x+(width-24)/3+12,348,(width-24)/3,42);
-    place(IDM_DICTATOR_SET_CTRL_ALT_SPACE,x+2*((width-24)/3+12),348,(width-24)/3,42);
-    place(IDM_DICTATOR_CLEAR_HOTKEY,x,404,(width-12)/2,42);
-    place(HISTORY_SAVE,x,470,width,42);
-    place(MIC_SETTINGS,x,526,(width-12)/2,42); place(UPDATE,x+(width-12)/2+12,526,(width-12)/2,42);
+    place(IDM_DICTATOR_SET_RIGHT_ALT,x,348,(width-36)/4,42);
+    place(IDM_DICTATOR_SET_F8,x+(width-36)/4+12,348,(width-36)/4,42);
+    place(IDM_DICTATOR_SET_CTRL_ALT_SPACE,x+2*((width-36)/4+12),348,(width-36)/4,42);
+    place(IDM_DICTATOR_CLEAR_HOTKEY,x+3*((width-36)/4+12),348,(width-36)/4,42);
+    place(HISTORY_SAVE,x,412,width,42);
+    place(MIC_SETTINGS,x,476,(width-12)/2,42); place(UPDATE,x+(width-12)/2+12,476,(width-12)/2,42);
     InvalidateRect(window_,nullptr,FALSE);
 }
 
@@ -179,7 +183,7 @@ void App::refresh() {
         if (state_ == State::Recording || state_ == State::Transcribing) {
             MONITORINFO info{sizeof(info)};
             GetMonitorInfoW(MonitorFromWindow(target_.foregroundWindow ? target_.foregroundWindow : window_,MONITOR_DEFAULTTOPRIMARY),&info);
-            SetWindowPos(overlay_,HWND_TOPMOST,(info.rcWork.left+info.rcWork.right-220)/2,info.rcWork.bottom-62,220,44,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+            SetWindowPos(overlay_,HWND_TOPMOST,(info.rcWork.left+info.rcWork.right-px(220))/2,info.rcWork.bottom-px(62),px(220),px(44),SWP_NOACTIVATE|SWP_SHOWWINDOW);
             InvalidateRect(overlay_,nullptr,TRUE);
         } else ShowWindow(overlay_,SW_HIDE);
     }
@@ -256,9 +260,10 @@ void App::finishWork() {
         latestText_ = result_.text;
         SetWindowTextW(control(TEXT),latestText_.c_str());
         remember(latestText_);
-        const bool sent = injector_.insertText(target_,latestText_,window_);
+        std::wstring reason;
+        const bool sent = injector_.insertText(target_,latestText_,window_,&reason);
         setStatus(sent ? L"Paste sent to the original field. Your transcript is also available below and in History."
-                      : L"Transcript ready. Automatic paste was not possible; use Copy transcript or History.");
+                      : L"Transcript ready. " + reason + L" Use Copy transcript or History.");
         audio_.clear();
         MessageBeep(MB_OK);
     }
@@ -334,7 +339,7 @@ void App::command(int id, int notification) {
     case IDM_DICTATOR_TEST_INSERT: toggleRecording(trayTarget_); break;
     case CANCEL: cancelWork(); break;
     case COPY: setStatus(TextInjector::putUnicodeTextOnClipboard(windowText(control(TEXT)),window_) ? L"Transcript copied." : L"Clipboard is busy or transcript is empty. Try again."); break;
-    case RETRY: if (state_ == State::Ready && !audio_.empty()) { target_ = {}; beginTranscription(); } break;
+    case RETRY: if (state_ == State::Ready && !audio_.empty()) { target_ = {}; target_.clipboardSequence = GetClipboardSequenceNumber(); beginTranscription(); } break;
     case LANGUAGE: if (notification == CBN_SELCHANGE) {
         const int index = static_cast<int>(SendMessageW(control(LANGUAGE),CB_GETCURSEL,0,0));
         language_ = index == 1 ? "en" : index == 2 ? "bg" : "auto"; saveSettings();
@@ -364,6 +369,7 @@ void App::command(int id, int notification) {
 void App::drawButton(const DRAWITEMSTRUCT& item) {
     RECT r = item.rcItem;
     const int id = static_cast<int>(item.CtlID);
+    FillRect(item.hDC,&r,id >= NAV_DICTATION && id <= NAV_SETTINGS ? surface_ : background_);
     const bool accent = id == RECORD || id == DOWNLOAD || id == NAV_DICTATION + page_;
     const bool enabled = !(item.itemState & ODS_DISABLED);
     COLORREF color = accent && enabled ? YELLOW : SURFACE;
@@ -390,7 +396,7 @@ LRESULT CALLBACK App::WindowProc(HWND window, UINT message, WPARAM wParam, LPARA
     switch (message) {
     case WM_CREATE: app->createControls(); return 0;
     case WM_GETMINMAXINFO: {
-        auto* info = reinterpret_cast<MINMAXINFO*>(lParam); info->ptMinTrackSize = {900,680}; return 0;
+        auto* info = reinterpret_cast<MINMAXINFO*>(lParam); info->ptMinTrackSize = {app->px(900),app->px(580)}; return 0;
     }
     case WM_SIZE: app->layout(); return 0;
     case WM_COMMAND: app->command(LOWORD(wParam),HIWORD(wParam)); return 0;
@@ -423,13 +429,13 @@ LRESULT CALLBACK App::WindowProc(HWND window, UINT message, WPARAM wParam, LPARA
     }
     case WM_PAINT: {
         PAINTSTRUCT paint{}; HDC dc = BeginPaint(window,&paint);
-        RECT r{}; GetClientRect(window,&r); RECT sidebar{0,0,220,r.bottom}; FillRect(dc,&sidebar,app->surface_);
-        DrawIconEx(dc,30,30,app->icon_,64,64,0,nullptr,DI_NORMAL);
+        RECT r{}; GetClientRect(window,&r); RECT sidebar{0,0,app->px(220),r.bottom}; FillRect(dc,&sidebar,app->surface_);
+        DrawIconEx(dc,app->px(30),app->px(30),app->icon_,app->px(64),app->px(64),0,nullptr,DI_NORMAL);
         SetBkMode(dc,TRANSPARENT); SetTextColor(dc,INK); SelectObject(dc,app->font_);
-        RECT label{28,112,208,142}; DrawTextW(dc,L"Dictator-md",-1,&label,DT_LEFT);
-        SelectObject(dc,app->smallFont_); SetTextColor(dc,MUTED); label.top=140; label.bottom=164;
+        RECT label{app->px(28),app->px(112),app->px(208),app->px(142)}; DrawTextW(dc,L"Dictator-md",-1,&label,DT_LEFT);
+        SelectObject(dc,app->smallFont_); SetTextColor(dc,MUTED); label.top=app->px(140); label.bottom=app->px(164);
         DrawTextW(dc,L"Local voice workspace",-1,&label,DT_LEFT);
-        label = {28,r.bottom-90,205,r.bottom-20};
+        label = {app->px(28),r.bottom-app->px(90),app->px(205),r.bottom-app->px(20)};
         DrawTextW(dc,L"Offline recognition\nYour audio stays here",-1,&label,DT_LEFT|DT_WORDBREAK);
         EndPaint(window,&paint); return 0;
     }

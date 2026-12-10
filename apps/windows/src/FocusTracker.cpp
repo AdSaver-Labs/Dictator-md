@@ -28,11 +28,8 @@ FocusTarget FocusTracker::captureCurrentTarget() const {
             SendMessageTimeoutW(target.focusedControl, WM_GETTEXT, target.originalText.size(),
                 reinterpret_cast<LPARAM>(target.originalText.data()), SMTO_ABORTIFHUNG, 150, nullptr);
             target.originalText.resize(wcslen(target.originalText.c_str()));
-            DWORD_PTR selection = 0;
-            if (SendMessageTimeoutW(target.focusedControl, EM_GETSEL, 0, 0, SMTO_ABORTIFHUNG, 150, &selection)) {
-                target.selectionStart = LOWORD(selection);
-                target.selectionEnd = HIWORD(selection);
-            }
+            SendMessageTimeoutW(target.focusedControl, EM_GETSEL, reinterpret_cast<WPARAM>(&target.selectionStart),
+                reinterpret_cast<LPARAM>(&target.selectionEnd), SMTO_ABORTIFHUNG, 150, nullptr);
         }
     }
     Microsoft::WRL::ComPtr<IUIAutomation> automation;
@@ -41,6 +38,37 @@ FocusTarget FocusTracker::captureCurrentTarget() const {
         if (target.element) {
             BOOL secure = FALSE;
             if (FAILED(target.element->get_CurrentIsPassword(&secure)) || secure) target.password = true;
+            BSTR name = nullptr;
+            if (SUCCEEDED(target.element->get_CurrentName(&name)) && name) target.elementName = name;
+            SysFreeString(name);
+            if (!target.password) {
+                Microsoft::WRL::ComPtr<IUIAutomationValuePattern> value;
+                if (SUCCEEDED(target.element->GetCurrentPatternAs(UIA_ValuePatternId,IID_PPV_ARGS(&value)))) {
+                    BSTR text = nullptr;
+                    if (SUCCEEDED(value->get_CurrentValue(&text))) {
+                        target.hasValue = true; target.elementValue = text ? text : L"";
+                    }
+                    SysFreeString(text);
+                }
+                Microsoft::WRL::ComPtr<IUIAutomationTextPattern> text;
+                if (SUCCEEDED(target.element->GetCurrentPatternAs(UIA_TextPatternId,IID_PPV_ARGS(&text)))) {
+                    Microsoft::WRL::ComPtr<IUIAutomationTextRangeArray> selection;
+                    int count = 0;
+                    if (SUCCEEDED(text->GetSelection(&selection)) && selection &&
+                        SUCCEEDED(selection->get_Length(&count)) && count == 1) selection->GetElement(0,&target.selection);
+                }
+                Microsoft::WRL::ComPtr<IUIAutomationTreeWalker> walker;
+                if (SUCCEEDED(automation->get_ControlViewWalker(&walker))) {
+                    auto current = target.element;
+                    for (int depth=0;depth<16 && current;++depth) {
+                        CONTROLTYPEID type = 0;
+                        if (SUCCEEDED(current->get_CurrentControlType(&type)) && type == UIA_DocumentControlTypeId) { target.document=current; break; }
+                        Microsoft::WRL::ComPtr<IUIAutomationElement> parent;
+                        if (FAILED(walker->GetParentElement(current.Get(),&parent))) break;
+                        current=parent;
+                    }
+                }
+            }
         }
     }
 

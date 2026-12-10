@@ -16,7 +16,12 @@ struct FocusTarget {
     DWORD selectionStart = 0;
     DWORD selectionEnd = 0;
     std::wstring originalText;
+    std::wstring elementName;
+    std::wstring elementValue;
+    bool hasValue = false;
     Microsoft::WRL::ComPtr<IUIAutomationElement> element;
+    Microsoft::WRL::ComPtr<IUIAutomationTextRange> selection;
+    Microsoft::WRL::ComPtr<IUIAutomationElement> document;
 };
 
 class FocusTracker {

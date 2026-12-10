@@ -85,7 +85,10 @@ void insertion(const std::wstring& payload) {
     auto target = FocusTracker().captureCurrentTarget();
     check(target.foregroundWindow == original.window,"capture original destination");
     other.focus();
-    check(TextInjector().insertText(target,payload,owner),"submit paste after focus moves to another app");
+    std::wstring reason;
+    bool inserted = TextInjector().insertText(target,payload,owner,&reason);
+    if (!inserted) std::cerr << "Delivery reason: " << toUtf8(reason) << std::endl;
+    check(inserted,"submit paste after focus moves to another app");
     pump(300);
     check(text(GetDlgItem(original.window,1)) == L"prefix " + payload,"actual original-editor text readback");
     check(text(GetDlgItem(other.window,1)) == L"prefix ","other editor remains unchanged");
