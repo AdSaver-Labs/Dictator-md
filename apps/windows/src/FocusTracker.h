@@ -1,7 +1,8 @@
 #pragma once
 
 #include <windows.h>
-#include <uiautomation.h>
+#include <objbase.h>
+#include <UIAutomationClient.h>
 #include <wrl/client.h>
 #include <string>
 
