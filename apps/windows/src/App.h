@@ -33,7 +33,7 @@ private:
     void setStatus(const std::wstring& text);
     void refresh();
     void saveSettings();
-    void remember(const std::wstring& text);
+    bool remember(const std::wstring& text);
     void loadHistory();
     HWND control(int id) const;
     void drawButton(const DRAWITEMSTRUCT& item);

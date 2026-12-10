@@ -199,6 +199,7 @@ void App::setStatus(const std::wstring& text) { SetWindowTextW(control(STATUS),t
 
 void App::refresh() {
     const bool idle = state_ == State::Ready;
+    if (idle) SendMessageW(control(METER),PBM_SETPOS,0,0);
     SetWindowTextW(control(RECORD),state_ == State::Recording ? L"Stop and transcribe" : L"Start recording");
     EnableWindow(control(RECORD),idle || state_ == State::Recording);
     EnableWindow(control(CANCEL),!idle);
@@ -304,11 +305,12 @@ void App::finishWork() {
     } else if (!result_.text.empty()) {
         latestText_ = result_.text;
         SetWindowTextW(control(TEXT),latestText_.c_str());
-        remember(latestText_);
+        const bool saved = remember(latestText_);
         std::wstring reason;
         const bool sent = injector_.insertText(target_,latestText_,window_,&reason);
         setStatus(sent ? L"Paste sent to the original field. Your transcript is also available below and in History."
                       : L"Transcript ready. " + reason + L" Use Copy transcript or History.");
+        if (!saved) setStatus(L"Transcript retained in this session, but disk history could not be saved. Copy it before closing the app.");
         audio_.clear();
         MessageBeep(MB_OK);
     }
@@ -343,7 +345,7 @@ void App::configureHotkey(int id) {
                  : L"That shortcut is unavailable. The app still works; choose another or use Start recording.");
 }
 
-void App::remember(const std::wstring& text) {
+bool App::remember(const std::wstring& text) {
     history_.insert(history_.begin(),text);
     std::wstring preview = text.substr(0,100);
     std::replace(preview.begin(),preview.end(),L'\n',L' ');
@@ -355,9 +357,10 @@ void App::remember(const std::wstring& text) {
             ULARGE_INTEGER stamp{}; stamp.LowPart = time.dwLowDateTime; stamp.HighPart = time.dwHighDateTime;
             std::ofstream file(dataDir_ / L"History" / (std::to_wstring(stamp.QuadPart) + L".txt"),std::ios::binary);
             file << toUtf8(text);
-            if (!file) setStatus(L"Transcript retained in this session, but history could not be saved to disk.");
-        } catch (...) { /* The transcript remains in the session even if disk storage fails. */ }
+            if (!file) return false;
+        } catch (...) { return false; }
     }
+    return true;
 }
 
 void App::loadHistory() {
