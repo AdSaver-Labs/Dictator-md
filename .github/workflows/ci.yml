@@ -7,6 +7,21 @@ on:
     branches: [main]
 
 jobs:
+  windows-speech-fixture:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate non-private Bulgarian regression speech
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng ffmpeg
+          espeak-ng -v bg -s 140 -w /tmp/bg-source.wav 'Днес обсъждахме новия проект и следващите задачи. Утре ще работим заедно.'
+          ffmpeg -y -i /tmp/bg-source.wav -ar 16000 -ac 1 -c:a pcm_s16le /tmp/bg.wav
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-bulgarian-fixture
+          path: /tmp/bg.wav
+          retention-days: 7
+
   mobile-scaffolds:
     runs-on: ubuntu-latest
     steps:
@@ -106,6 +121,7 @@ jobs:
           path: build/Dictator-md.app
 
   windows:
+    needs: windows-speech-fixture
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -148,6 +164,14 @@ jobs:
       - name: Test real local transcription through external-editor paste
         run: build/windows/WindowsTests.exe --asr build/windows/ggml-small-q5_1.bin whisper.cpp/samples/jfk.wav
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-bulgarian-fixture
+          path: build/windows/fixtures
+
+      - name: Test Bulgarian transcription without translation
+        run: build/windows/WindowsTests.exe --bulgarian build/windows/ggml-small-q5_1.bin build/windows/fixtures/bg.wav
+
       - name: Smoke test Windows executable launches
         shell: pwsh
         run: |
@@ -172,4 +196,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Dictator-md-windows
-          path: build/windows/Dictator-md.exe
+          path: |
+            build/windows/Dictator-md.exe
+            build/windows/*.dll

@@ -145,6 +145,13 @@ int wmain(int argc,wchar_t** argv) {
         else if (argc>=3 && std::wstring(argv[1])==L"--download") {
             std::atomic<bool> cancel{false}; std::atomic<int> progress{0}; std::wstring error;
             check(downloadModel(argv[2],cancel,progress,error),"production model downloader size and SHA256 verification");
+        } else if (argc>=4 && std::wstring(argv[1])==L"--bulgarian") {
+            auto audio = wav(argv[3]); DictationPipeline pipeline;
+            std::atomic<bool> cancel{false}; std::atomic<int> progress{0};
+            auto result = pipeline.transcribe(audio,argv[2],"bg",cancel,progress);
+            std::cout << "Bulgarian transcript: " << toUtf8(result.text) << std::endl;
+            check(result.error.empty() && result.text.find(L"\u043f\u0440\u043e\u0435\u043a\u0442") != std::wstring::npos,"Bulgarian speech remains Bulgarian and recognizes project");
+            insertion(result.text);
         } else if (argc>=4 && std::wstring(argv[1])==L"--asr") {
             auto audio = wav(argv[3]); DictationPipeline pipeline;
             std::atomic<bool> cancel{false}; std::atomic<int> progress{0};

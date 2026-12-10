@@ -14,12 +14,14 @@ if (MSVC)
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+set(GGML_BACKEND_DL ON CACHE BOOL "" FORCE)
+set(GGML_CPU_ALL_VARIANTS ON CACHE BOOL "" FORCE)
 # A portable CPU baseline must not inherit the build runner's instruction set.
 foreach(feature AVX AVX2 FMA F16C)
   set(GGML_${feature} OFF CACHE BOOL "" FORCE)
@@ -88,3 +90,6 @@ set_target_properties(WindowsTests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_
 add_test(NAME WindowsCore COMMAND WindowsTests)
 add_test(NAME WindowsUI COMMAND WindowsTests --ui "$<TARGET_FILE:DictatorMDWindows>")
 set_tests_properties(WindowsCore WindowsUI PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+add_custom_target(windows_runtime ALL
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "$<TARGET_FILE_DIR:whisper>" "$<TARGET_FILE_DIR:DictatorMDWindows>"
+  DEPENDS DictatorMDWindows WindowsTests)

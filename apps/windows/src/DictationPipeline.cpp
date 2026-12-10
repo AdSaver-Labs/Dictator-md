@@ -1,10 +1,13 @@
 #include "DictationPipeline.h"
 #include "whisper.h"
+#include "ggml-backend.h"
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <thread>
+#include <filesystem>
+#include <mutex>
 
 std::wstring fromUtf8(const std::string& s) {
     int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), static_cast<int>(s.size()), nullptr, 0);
@@ -40,6 +43,16 @@ Transcription DictationPipeline::transcribe(const std::vector<float>& audio, con
         result.error = L"No microphone signal detected. Check the input meter and your default microphone."; return result;
     }
     if (!context_ || loadedModel_ != model) {
+        static std::once_flag backends;
+        std::call_once(backends,[] {
+            wchar_t executable[32768]{};
+            GetModuleFileNameW(nullptr,executable,32768);
+            const auto directory=toUtf8(std::filesystem::path(executable).parent_path().wstring());
+            ggml_backend_load_all_from_path(directory.c_str());
+        });
+        if (ggml_backend_dev_count() == 0) {
+            result.error = L"Recognition libraries are missing. Extract all files from the Windows zip into the same folder."; return result;
+        }
         if (context_) { whisper_free(context_); context_ = nullptr; }
         FILE* file = _wfopen(model.c_str(), L"rb");
         if (!file) { result.error = L"Model not found. Download a model or select a local .bin file in Settings."; return result; }
