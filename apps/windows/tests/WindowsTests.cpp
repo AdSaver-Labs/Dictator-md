@@ -200,7 +200,7 @@ void ui(const std::wstring& exe) {
         }
     }
     SendMessageW(app.window,WM_COMMAND,105,0);
-    SetWindowTextW(GetDlgItem(app.window,151),L"Hermes");
+    SendMessageW(GetDlgItem(app.window,151),WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"Hermes"));
     SendMessageW(app.window,WM_COMMAND,152,0);
     std::ifstream vocabulary(directory / L"vocabulary.txt",std::ios::binary);
     std::string term; std::getline(vocabulary,term); check(term=="Hermes","save personal vocabulary"); vocabulary.close();
