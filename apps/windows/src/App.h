@@ -62,6 +62,8 @@ private:
     int px(int value) const { return MulDiv(value,dpi_,96); }
     bool saveHistory_ = false, closing_ = false;
     bool setupDialog_ = false;
+    bool latched_=false;
+    ULONGLONG pendingRelease_=0;
     ULONGLONG started_ = 0;
     std::thread worker_;
     std::atomic<bool> cancel_{false};

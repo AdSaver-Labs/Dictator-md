@@ -625,12 +625,27 @@ LRESULT CALLBACK App::WindowProc(HWND window, UINT message, WPARAM wParam, LPARA
             app->held_=start && app->holdMode_ && app->state_==State::Recording;
         } return 0;
     case WM_APP+7:
+        if(app->holdMode_ && app->state_==State::Recording && app->latched_) {
+            app->latched_=false; app->toggleRecording({}); return 0;
+        }
+        if(app->holdMode_ && app->state_==State::Recording && app->pendingRelease_) {
+            app->pendingRelease_=0; app->latched_=true; return 0;
+        }
         if(app->holdMode_ && !app->held_ && app->state_==State::Ready && !app->setupDialog_) {
             app->toggleRecording(app->focus_.captureCurrentTarget()); app->held_=app->state_==State::Recording;
         } return 0;
+    case WM_APP+8:
+        if(app->holdMode_ && app->held_ && app->state_==State::Recording){
+            app->held_=false;
+            if(wParam) app->cancelWork();
+            else if(GetTickCount64()-app->started_<220) app->pendingRelease_=GetTickCount64()+GetDoubleClickTime();
+            else app->toggleRecording({});
+        } return 0;
     case WM_WORK_DONE: app->finishWork(); return 0;
     case WM_TIMER:
-        if(app->held_) {
+        if(app->state_!=State::Recording){app->held_=false;app->latched_=false;app->pendingRelease_=0;}
+        if(app->pendingRelease_ && GetTickCount64()>=app->pendingRelease_){app->pendingRelease_=0;app->toggleRecording({});}
+        if(app->held_ && app->hotkeyChoice_!=IDM_DICTATOR_SET_RIGHT_ALT) {
             int key=app->hotkeyChoice_==IDM_DICTATOR_SET_F8 ? VK_F8 : app->hotkeyChoice_==IDM_DICTATOR_SET_RIGHT_ALT ? VK_RMENU : VK_SPACE;
             if(!(GetAsyncKeyState(key)&0x8000) || app->state_!=State::Recording) {
                 app->held_=false; if(app->state_==State::Recording) app->toggleRecording({});
