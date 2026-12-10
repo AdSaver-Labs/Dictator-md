@@ -76,18 +76,24 @@ struct Process {
         AllowSetForegroundWindow(process.dwProcessId);
         for (int i=0;i<100 && !window;++i) { pump(50); window = FindWindowW(className,title); }
         check(window != nullptr,"visible external window");
+        if (std::wstring(className)==L"DictatorTestEditor")
+            SetWindowPos(window,nullptr,std::wstring(title)==L"other" ? 540 : 30,80,460,300,SWP_NOZORDER|SWP_NOACTIVATE);
     }
     void focus() {
         ShowWindow(window,SW_RESTORE);
         SetWindowPos(window,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
-        POINT point{30,30}; ClientToScreen(window,&point); SetCursorPos(point.x,point.y);
+        POINT point{30,30}; ClientToScreen(window,&point); check(SetCursorPos(point.x,point.y),"position pointer inside disposable editor");
         INPUT click[2]{}; click[0].type=click[1].type=INPUT_MOUSE;
         click[0].mi.dwFlags=MOUSEEVENTF_LEFTDOWN; click[1].mi.dwFlags=MOUSEEVENTF_LEFTUP;
         check(SendInput(2,click,sizeof(INPUT))==2,"click the disposable editor"); pump();
         SendMessageW(window,WM_APP+5,0,0); pump();
         GUITHREADINFO info{sizeof(info)};
-        check(GetForegroundWindow()==window && GetGUIThreadInfo(GetWindowThreadProcessId(window,nullptr),&info) &&
-              info.hwndFocus==GetDlgItem(window,1),"test starts with the intended editor focused");
+        const bool gotInfo=GetGUIThreadInfo(GetWindowThreadProcessId(window,nullptr),&info);
+        if (GetForegroundWindow()!=window || !gotInfo || info.hwndFocus!=GetDlgItem(window,1)) {
+            std::cerr << "Focus setup: expected=" << window << " (" << toUtf8(text(window)) << ") foreground=" << GetForegroundWindow()
+                      << " (" << toUtf8(text(GetForegroundWindow())) << ") child=" << GetDlgItem(window,1) << " focused=" << info.hwndFocus << std::endl;
+        }
+        check(GetForegroundWindow()==window && gotInfo && info.hwndFocus==GetDlgItem(window,1),"test starts with the intended editor focused");
     }
 };
 void unsupportedPatterns() {
