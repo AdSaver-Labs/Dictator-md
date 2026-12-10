@@ -63,7 +63,12 @@ int App::run(HINSTANCE instance, int showCommand) {
     language_ = lang == 1 ? "en" : lang == 2 ? "bg" : "auto";
     saveHistory_ = GetPrivateProfileIntW(L"Settings", L"SaveHistory", 0, settingsPath_.c_str()) != 0;
     hotkeyChoice_ = GetPrivateProfileIntW(L"Settings", L"Hotkey", 0, settingsPath_.c_str());
-    dpi_ = static_cast<int>(GetDpiForSystem());
+    RECT work{}; SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
+    dpi_ = std::min(static_cast<int>(GetDpiForSystem()),std::min(MulDiv(work.right-work.left,96,900),MulDiv(work.bottom-work.top,96,580)));
+#ifdef DICTATOR_TESTING
+    wchar_t testDpi[16]{};
+    if (GetEnvironmentVariableW(L"DICTATOR_TEST_DPI",testDpi,16)) dpi_=std::clamp(_wtoi(testDpi),96,192);
+#endif
     background_ = CreateSolidBrush(BG); surface_ = CreateSolidBrush(SURFACE);
     font_ = uiFont(-px(17),FW_NORMAL);
     titleFont_ = uiFont(-px(28),FW_BOLD);
@@ -73,7 +78,6 @@ int App::run(HINSTANCE instance, int showCommand) {
     cls.lpfnWndProc = WindowProc; cls.hInstance = instance; cls.lpszClassName = DICTATOR_WINDOW_CLASS;
     cls.hCursor = LoadCursorW(nullptr, IDC_ARROW); cls.hbrBackground = background_; cls.hIcon = icon_;
     RegisterClassW(&cls);
-    RECT work{}; SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
     window_ = CreateWindowExW(0, cls.lpszClassName, L"Dictator-md", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         CW_USEDEFAULT, CW_USEDEFAULT, std::min(px(1040),static_cast<int>(work.right-work.left)),
         std::min(px(740),static_cast<int>(work.bottom-work.top)), nullptr, nullptr, instance, this);

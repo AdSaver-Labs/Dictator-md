@@ -119,8 +119,10 @@ void ui(const std::wstring& exe) {
     const std::wstring saved=L"A saved test transcript. \u041d\u043e\u0432 \u043f\u0440\u043e\u0435\u043a\u0442.";
     { std::ofstream history(directory / L"History/1000.txt",std::ios::binary); history << toUtf8(saved); }
     Process app; app.start(L"\""+exe+L"\"",L"DictatorMDWindowsTestWindow",L"Dictator-md");
-    for (auto size : {SIZE{900,680},SIZE{1400,900}}) {
-        SetWindowPos(app.window,nullptr,40,40,size.cx,size.cy,SWP_NOZORDER);
+    wchar_t dpiText[16]{}; GetEnvironmentVariableW(L"DICTATOR_TEST_DPI",dpiText,16);
+    const int dpi=dpiText[0] ? _wtoi(dpiText) : 96;
+    for (auto size : {SIZE{900,580},SIZE{900,680},SIZE{1400,900}}) {
+        SetWindowPos(app.window,nullptr,40,40,MulDiv(size.cx,dpi,96),MulDiv(size.cy,dpi,96),SWP_NOZORDER);
         for (int page : {101,102,103}) {
             SendMessageW(app.window,WM_COMMAND,page,0); pump();
             RECT outer{}; GetWindowRect(app.window,&outer);
@@ -133,7 +135,7 @@ void ui(const std::wstring& exe) {
             HGDIOBJ previous=SelectObject(memory,image);
             PrintWindow(app.window,memory,2);
             BITMAPFILEHEADER header{}; header.bfType=0x4D42; header.bfOffBits=sizeof(header)+sizeof(BITMAPINFOHEADER); header.bfSize=header.bfOffBits+w*h*4;
-            std::ofstream capture("ui-"+std::to_string(size.cx)+"-"+std::to_string(page)+".bmp",std::ios::binary);
+            std::ofstream capture("ui-"+std::to_string(dpi)+"-"+std::to_string(size.cx)+"x"+std::to_string(size.cy)+"-"+std::to_string(page)+".bmp",std::ios::binary);
             capture.write(reinterpret_cast<char*>(&header),sizeof(header)); capture.write(reinterpret_cast<char*>(&bitmap.bmiHeader),sizeof(BITMAPINFOHEADER)); capture.write(static_cast<char*>(pixels),w*h*4);
             SelectObject(memory,previous); DeleteObject(image); DeleteDC(memory); ReleaseDC(app.window,dc);
             RECT client{}; GetClientRect(app.window,&client);
@@ -176,6 +178,7 @@ void ui(const std::wstring& exe) {
     for (int attempt=0;attempt<50 && !dialog;++attempt) { pump(50); dialog=FindWindowW(L"#32770",L"Download a local model"); }
     check(dialog!=nullptr,"model selection dialog opens from Settings");
     SendMessageW(dialog,WM_COMMAND,IDCANCEL,0); pump();
+    check(!IsWindow(dialog),"model selection cancellation closes dialog");
     check(!std::filesystem::exists(directory / L"Models/ggml-small-q5_1.bin"),"cancelled model dialog downloads nothing");
     SendMessageW(app.window,WM_COMMAND,102,0);
     PostMessageW(app.window,WM_COMMAND,123,0); dialog=nullptr;

@@ -99,7 +99,11 @@ if (MSVC)
 endif()
 add_test(NAME WindowsCore COMMAND WindowsTests)
 add_test(NAME WindowsUI COMMAND WindowsTests --ui "$<TARGET_FILE:WindowsUITestApp>")
-set_tests_properties(WindowsCore WindowsUI PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+add_test(NAME WindowsUI125 COMMAND WindowsTests --ui "$<TARGET_FILE:WindowsUITestApp>")
+add_test(NAME WindowsUI150 COMMAND WindowsTests --ui "$<TARGET_FILE:WindowsUITestApp>")
+set_tests_properties(WindowsUI125 PROPERTIES ENVIRONMENT "DICTATOR_TEST_DPI=120")
+set_tests_properties(WindowsUI150 PROPERTIES ENVIRONMENT "DICTATOR_TEST_DPI=144")
+set_tests_properties(WindowsCore WindowsUI WindowsUI125 WindowsUI150 PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
 add_custom_target(windows_runtime ALL
   COMMAND ${CMAKE_COMMAND} -E copy_directory "$<TARGET_FILE_DIR:whisper>" "$<TARGET_FILE_DIR:DictatorMDWindows>"
   DEPENDS DictatorMDWindows WindowsTests WindowsUITestApp)

@@ -1,6 +1,6 @@
 # Dictator-md Platform Readiness Blueprint
 
-Updated: 2026-10-24
+Updated: 2026-12-10 (Windows implementation status; prior research below is historical)
 
 ## Purpose
 
@@ -11,13 +11,13 @@ This is the execution order for turning Dictator-md from a working macOS product
 | Area | Current reality | Release readiness |
 | --- | --- | --- |
 | macOS dictation | Local Whisper.cpp, microphone capture, global hotkey, captured-target insertion, history, vocabulary, updater | Working product; needs reliability/performance hardening |
-| Windows | Native app/tray/manual hotkey/focus capture/clipboard paste shell | Preview only; no audio capture or ASR |
+| Windows | WASAPI capture, local Whisper, verified model downloads, native Dictation/History/Settings, original-target paste/recovery | First functional Windows release; physical-device acceptance and Mac feature parity remain separate gates |
 | iOS | App, app-group storage, custom keyboard shell | Scaffold only; recording and transcription are not implemented |
 | Android | App and `InputMethodService` shell | Scaffold only; no microphone capture or ASR |
 | Shared core | JSON contracts and duplicated platform data models | Contract layer only; no shared executable behavior |
 | Release engineering | macOS DMG + Windows ZIP released; iOS/Android not released | Desktop release path is incomplete for public distribution |
 
-## Checks Run In This Audit
+## Checks Run In The Original Audit
 
 - macOS universal app build: passed.
 - macOS node/history/monthly UI checks: passed.
@@ -26,6 +26,8 @@ This is the execution order for turning Dictator-md from a working macOS product
 - Windows native build and launch: confirmed from the latest successful GitHub Actions run. It verifies launch only, not actual dictation.
 - iOS local simulator build: blocked on this Mac because only Xcode Command Line Tools are installed, not full Xcode. CI now builds the generated iOS app and keyboard extension on a full macOS runner.
 - Android local build: blocked because no Android SDK/Gradle installation is present. CI now downloads a pinned Gradle distribution and builds the app/IME on a runner with the Android SDK.
+
+Windows work in December supersedes the original launch-only scaffold finding. See [Windows execution and release gates](WINDOWS_PORT_EXECUTION.md) and [hardware acceptance](WINDOWS_MANUAL_TESTING.md). The user paused additional competitor research to prioritize the Windows product. This update does not authorize or implement new research-derived features.
 
 ## Non-Negotiable Product Rules
 
