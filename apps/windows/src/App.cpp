@@ -19,6 +19,11 @@ constexpr int MODEL_LABEL = 130, DOWNLOAD = 131, BROWSE = 132, LANGUAGE_LABEL = 
 constexpr int LANGUAGE_EN = 142, LANGUAGE_BG = 143;
 constexpr UINT WM_WORK_DONE = WM_APP + 2;
 constexpr COLORREF BG = RGB(18,20,23), SURFACE = RGB(29,32,36), INK = RGB(237,239,242), MUTED = RGB(160,166,175), YELLOW = RGB(255,209,64);
+struct SetupDialogGuard {
+    bool& active;
+    explicit SetupDialogGuard(bool& value) : active(value) { active=true; }
+    ~SetupDialogGuard() { active=false; }
+};
 HFONT uiFont(int height,int weight) {
     LOGFONTW spec{}; spec.lfHeight=height; spec.lfWeight=weight;
     spec.lfCharSet=DEFAULT_CHARSET; spec.lfQuality=CLEARTYPE_QUALITY; spec.lfPitchAndFamily=FF_SWISS;
@@ -209,6 +214,8 @@ void App::refresh() {
     EnableWindow(control(LANGUAGE_BG),idle);
     for (int id : std::initializer_list<int>{DOWNLOAD,BROWSE,IDM_DICTATOR_SET_RIGHT_ALT,IDM_DICTATOR_SET_F8,IDM_DICTATOR_SET_CTRL_ALT_SPACE,IDM_DICTATOR_CLEAR_HOTKEY})
         EnableWindow(control(id),idle);
+    SetWindowTextW(control(DOWNLOAD),state_ == State::Downloading ? L"Cancel download" : L"Download a model...");
+    EnableWindow(control(DOWNLOAD),idle || state_ == State::Downloading);
     SetWindowTextW(control(HISTORY_SAVE),saveHistory_ ? L"Save history on this device: On" : L"Save history on this device: Off");
     const std::wstring model = model_.empty() ? L"Local model\r\nNot downloaded" : L"Local model\r\n" + std::filesystem::path(model_).filename().wstring();
     SetWindowTextW(control(MODEL_LABEL),model.c_str());
@@ -231,6 +238,7 @@ void App::saveSettings() {
 }
 
 void App::toggleRecording(FocusTarget target) {
+    if (setupDialog_) return;
     if (state_ == State::Recording) {
         audio_ = capture_.stop();
         MessageBeep(MB_OK);
@@ -268,7 +276,7 @@ void App::beginTranscription() {
 }
 
 void App::download() {
-    if (state_ != State::Ready) return;
+    if (state_ != State::Ready || setupDialog_) return;
     TASKDIALOG_BUTTON choices[] = {
         {1001,L"Small - 190 MB\nFaster, with lower memory use. English and Bulgarian."},
         {1002,L"Medium - 539 MB\nHigher accuracy, recommended for Bulgarian. Slower on older CPUs."}
@@ -279,7 +287,10 @@ void App::download() {
     dialog.pszContent=L"Downloaded from Hugging Face and SHA-256 verified. Recognition runs offline. No audio is uploaded.";
     dialog.cButtons=2; dialog.pButtons=choices; dialog.nDefaultButton=language_ == "en" ? 1001 : 1002;
     int choice=0;
-    if (FAILED(TaskDialogIndirect(&dialog,&choice,nullptr,nullptr)) || (choice != 1001 && choice != 1002)) return;
+    {
+        SetupDialogGuard guard(setupDialog_);
+        if (FAILED(TaskDialogIndirect(&dialog,&choice,nullptr,nullptr)) || (choice != 1001 && choice != 1002)) return;
+    }
     const ModelTier tier=choice == 1002 ? ModelTier::Medium : ModelTier::Small;
     if (worker_.joinable()) worker_.join();
     state_ = State::Downloading; cancel_ = false; completed_ = false; progress_ = 0; refresh();
@@ -323,16 +334,17 @@ void App::cancelWork() {
 }
 
 void App::selectModel() {
-    if (state_ != State::Ready) return;
+    if (state_ != State::Ready || setupDialog_) return;
     wchar_t path[32768]{};
     OPENFILENAMEW dialog{sizeof(dialog)};
     dialog.hwndOwner = window_; dialog.lpstrFilter = L"Whisper GGML models (*.bin)\0*.bin\0\0";
     dialog.lpstrFile = path; dialog.nMaxFile = 32768; dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    SetupDialogGuard guard(setupDialog_);
     if (GetOpenFileNameW(&dialog)) { model_ = path; saveSettings(); refresh(); setStatus(L"Model selected. It will load on the next transcription."); }
 }
 
 void App::configureHotkey(int id) {
-    if (state_ != State::Ready) return;
+    if (state_ != State::Ready || setupDialog_) return;
     bool ok = true;
     if (id == IDM_DICTATOR_CLEAR_HOTKEY) hotkey_.unregister(window_);
     else if (id == IDM_DICTATOR_SET_RIGHT_ALT) ok = hotkey_.registerRightAlt(window_);
@@ -393,7 +405,7 @@ void App::command(int id, int notification) {
             language_ = id == LANGUAGE_EN ? "en" : id == LANGUAGE_BG ? "bg" : "auto"; saveSettings();
             for (int language : {LANGUAGE,LANGUAGE_EN,LANGUAGE_BG}) InvalidateRect(control(language),nullptr,TRUE);
         } break;
-    case DOWNLOAD: download(); break;
+    case DOWNLOAD: if (state_ == State::Downloading) cancelWork(); else download(); break;
     case BROWSE: selectModel(); break;
     case HISTORY_SAVE: saveHistory_ = !saveHistory_; saveSettings(); refresh(); break;
     case HISTORY_LIST: if (notification == LBN_SELCHANGE) {
@@ -450,7 +462,7 @@ LRESULT CALLBACK App::WindowProc(HWND window, UINT message, WPARAM wParam, LPARA
     }
     case WM_SIZE: app->layout(); return 0;
     case WM_COMMAND: app->command(LOWORD(wParam),HIWORD(wParam)); return 0;
-    case WM_HOTKEY: if (wParam == ID_DICTATOR_HOTKEY) app->toggleRecording(app->focus_.captureCurrentTarget()); return 0;
+    case WM_HOTKEY: if (wParam == ID_DICTATOR_HOTKEY && !app->setupDialog_) app->toggleRecording(app->focus_.captureCurrentTarget()); return 0;
     case WM_WORK_DONE: app->finishWork(); return 0;
     case WM_TIMER:
         if (app->completed_) app->finishWork();
@@ -490,6 +502,7 @@ LRESULT CALLBACK App::WindowProc(HWND window, UINT message, WPARAM wParam, LPARA
         EndPaint(window,&paint); return 0;
     }
     case WM_CLOSE:
+        if (app->setupDialog_) return 0;
         if (app->state_ != State::Ready && MessageBoxW(window,L"Cancel the current operation and quit?",L"Dictator-md",MB_YESNO|MB_ICONQUESTION) != IDYES) return 0;
         app->closing_ = true; app->cancelWork();
         if (app->state_ == State::Ready) DestroyWindow(window);

@@ -53,6 +53,7 @@ private:
     int dpi_ = 96;
     int px(int value) const { return MulDiv(value,dpi_,96); }
     bool saveHistory_ = false, closing_ = false;
+    bool setupDialog_ = false;
     ULONGLONG started_ = 0;
     std::thread worker_;
     std::atomic<bool> cancel_{false};
