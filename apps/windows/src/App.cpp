@@ -135,7 +135,7 @@ void App::createControls() {
     add(164,1,L"STATIC",L"");
     add(165,3,L"STATIC",L"");
     add(105,-1,L"BUTTON",L"Vocabulary");
-    add(150,4,L"STATIC",L"Personal vocabulary");
+    add(150,4,L"STATIC",L"Vocabulary (one term or heard = preferred spelling per line)");
     add(151,4,L"EDIT",L"",WS_TABSTOP|WS_BORDER|ES_MULTILINE|ES_WANTRETURN|ES_AUTOVSCROLL|WS_VSCROLL);
     add(152,4,L"BUTTON",L"Save vocabulary");
     SendMessageW(control(151),EM_SETLIMITTEXT,1024,0);
@@ -403,12 +403,30 @@ void App::toggleRecording(FocusTarget target) {
     setStatus(L"Recording"); refresh(); MessageBeep(MB_OK);
 }
 
+static std::wstring vocabularyText(const std::wstring& terms,std::wstring* transcript=nullptr) {
+    std::wistringstream lines(terms); std::wstring line,hints;
+    while(std::getline(lines,line)) {
+        auto trim=[](std::wstring s){auto a=s.find_first_not_of(L" \t\r");return a==s.npos?std::wstring{}:s.substr(a,s.find_last_not_of(L" \t\r")-a+1);};
+        auto eq=line.find(L'='); auto preferred=trim(eq==line.npos?line:line.substr(eq+1));
+        if(preferred.empty()) continue;
+        hints+=preferred+L", ";
+        if(!transcript||eq==line.npos) continue;
+        auto from=trim(line.substr(0,eq)); if(from.empty()) continue;
+        auto word=[](wchar_t c){WORD t=0;GetStringTypeW(CT_CTYPE1,&c,1,&t);return c==L'_' || (t&(C1_ALPHA|C1_DIGIT));};
+        size_t pos=0; while((pos=transcript->find(from,pos))!=line.npos){
+            size_t end=pos+from.size();
+            if((pos && word((*transcript)[pos-1]))||(end<transcript->size() && word((*transcript)[end]))){pos=end;continue;}
+            transcript->replace(pos,from.size(),preferred); pos+=preferred.size();
+        }
+    }
+    return hints;
+}
 void App::beginTranscription() {
     if (worker_.joinable()) worker_.join();
     state_ = State::Transcribing; cancel_ = false; completed_ = false; progress_ = 0;
     const auto model = model_; const auto language = language_;
     refresh(); setStatus(L"Loading local model and transcribing...");
-    worker_ = std::thread([this,model,language,vocabulary=toUtf8(vocabulary_)] {
+    worker_ = std::thread([this,model,language,vocabulary=toUtf8(vocabularyText(vocabulary_))] {
         try { result_ = pipeline_.transcribe(audio_,model,language,cancel_,progress_,vocabulary); }
         catch (const std::exception&) { result_ = {}; result_.error = L"Transcription could not finish. Check memory and try a smaller model."; }
         catch (...) { result_ = {}; result_.error = L"Unexpected transcription error. Your previous transcripts are still available."; }
@@ -457,6 +475,7 @@ void App::finishWork() {
         model_ = result_.text; saveSettings(); setPage(0); setStatus(L"Model ready. Choose a language and start recording.");
     } else if (!result_.text.empty()) {
         latestText_ = result_.text;
+        vocabularyText(vocabulary_,&latestText_);
         recordActivity(); updatePeriod();
         SetWindowTextW(control(TEXT),latestText_.c_str());
         const bool saved = remember(latestText_);
