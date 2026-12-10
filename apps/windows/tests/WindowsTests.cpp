@@ -5,6 +5,7 @@
 #include "TextInjector.h"
 #include "ModelDownload.h"
 #include <windows.h>
+#include <dbghelp.h>
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -14,6 +15,26 @@
 #include <vector>
 
 namespace {
+LONG WINAPI reportCrash(EXCEPTION_POINTERS* exception) {
+    std::cerr << "Windows exception 0x" << std::hex << exception->ExceptionRecord->ExceptionCode
+              << " at " << exception->ExceptionRecord->ExceptionAddress << std::dec << std::endl;
+    HANDLE process=GetCurrentProcess(); SymInitialize(process,nullptr,TRUE);
+    CONTEXT context=*exception->ContextRecord;
+    STACKFRAME64 frame{};
+    frame.AddrPC.Offset=context.Rip; frame.AddrStack.Offset=context.Rsp; frame.AddrFrame.Offset=context.Rbp;
+    frame.AddrPC.Mode=frame.AddrStack.Mode=frame.AddrFrame.Mode=AddrModeFlat;
+    for (int i=0;i<32 && StackWalk64(IMAGE_FILE_MACHINE_AMD64,process,GetCurrentThread(),&frame,&context,nullptr,SymFunctionTableAccess64,SymGetModuleBase64,nullptr);++i) {
+        alignas(SYMBOL_INFO) char storage[sizeof(SYMBOL_INFO)+MAX_SYM_NAME]{};
+        auto symbol=reinterpret_cast<SYMBOL_INFO*>(storage); symbol->SizeOfStruct=sizeof(SYMBOL_INFO); symbol->MaxNameLen=MAX_SYM_NAME;
+        DWORD64 displacement=0;
+        std::cerr << "  0x" << std::hex << frame.AddrPC.Offset;
+        if (SymFromAddr(process,frame.AddrPC.Offset,&displacement,symbol)) std::cerr << " " << symbol->Name << "+" << displacement;
+        IMAGEHLP_LINE64 line{sizeof(line)}; DWORD offset=0;
+        if (SymGetLineFromAddr64(process,frame.AddrPC.Offset,&offset,&line)) std::cerr << " " << line.FileName << ":" << std::dec << line.LineNumber;
+        std::cerr << std::dec << std::endl;
+    }
+    return EXCEPTION_EXECUTE_HANDLER;
+}
 void check(bool value, const char* message) { if (!value) throw std::runtime_error(message); std::cout << "PASS " << message << std::endl; }
 void pump(int milliseconds = 100) {
     const ULONGLONG until = GetTickCount64() + milliseconds;
@@ -193,6 +214,7 @@ void ui(const std::wstring& exe) {
 }
 
 int wmain(int argc,wchar_t** argv) {
+    SetUnhandledExceptionFilter(reportCrash);
     if (argc>=3 && std::wstring(argv[1])==L"--editor") return editor(argv[2]);
     CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     int status=0;
