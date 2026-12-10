@@ -10,6 +10,8 @@
 #include <fstream>
 #include <iterator>
 #include <sstream>
+#include <cwctype>
+#include <ctime>
 
 namespace {
 constexpr int NAV_DICTATION = 101, NAV_HISTORY = 102, NAV_SETTINGS = 103;
@@ -124,6 +126,9 @@ HWND App::add(int id, int page, const wchar_t* type, const wchar_t* text, DWORD 
 HWND App::control(int id) const { for (const auto& c : controls_) if (c.id == id) return c.window; return nullptr; }
 
 void App::createControls() {
+    add(104,-1,L"BUTTON",L"Dashboard");
+    add(146,3,L"BUTTON",L"Start recording"); add(147,3,L"BUTTON",L"Recent dictations");
+    add(145,2,L"BUTTON",L"");
     add(NAV_DICTATION,-1,L"BUTTON",L"Dictation");
     add(NAV_HISTORY,-1,L"BUTTON",L"History");
     add(NAV_SETTINGS,-1,L"BUTTON",L"Settings");
@@ -157,7 +162,8 @@ void App::createControls() {
     add(HISTORY_SAVE,2,L"BUTTON",L"Save history on this device: Off");
     add(MIC_SETTINGS,2,L"BUTTON",L"Microphone permissions");
     add(UPDATE,2,L"BUTTON",L"Open latest release");
-    setPage(model_.empty() ? 2 : 0);
+    holdMode_=GetPrivateProfileIntW(L"Settings",L"HoldToTalk",0,settingsPath_.c_str())!=0;
+    setPage(model_.empty() ? 2 : 3);
     refresh();
     if (model_.empty()) setStatus(L"Download the multilingual model to get started, or choose an existing whisper.cpp model.");
 }
@@ -167,8 +173,11 @@ void App::layout() {
     r.right = MulDiv(r.right,96,dpi_); r.bottom = MulDiv(r.bottom,96,dpi_);
     const int left = 220, margin = 28, x = left + margin, width = std::max(320L, r.right - x - margin);
     auto place = [&](int id,int x,int y,int w,int h) { MoveWindow(control(id),px(x),px(y),px(w),px(h),TRUE); };
-    for (int i=0;i<3;++i) place(NAV_DICTATION+i,16,178+i*52,left-32,44);
-    place(TITLE,x,30,width,42); place(STATUS,x,82,width,64);
+    place(104,16,170,left-32,40);
+    place(146,x,110,(width-12)/2,36); place(147,x+(width-12)/2+12,110,(width-12)/2,36);
+    for (int i=0;i<3;++i) place(NAV_DICTATION+i,16,218+i*48,left-32,40);
+    place(145,x+(width-12)/2+12,412,(width-12)/2,42);
+    place(TITLE,x,30,width,42); place(STATUS,x,82,width,page_==3?24:64);
     place(LANGUAGE_LABEL,x,158,100,26);
     const int languageWidth=(width-104-24)/3;
     place(LANGUAGE,x+104,151,languageWidth,38);
@@ -188,7 +197,7 @@ void App::layout() {
     place(IDM_DICTATOR_SET_F8,x+(width-36)/4+12,348,(width-36)/4,42);
     place(IDM_DICTATOR_SET_CTRL_ALT_SPACE,x+2*((width-36)/4+12),348,(width-36)/4,42);
     place(IDM_DICTATOR_CLEAR_HOTKEY,x+3*((width-36)/4+12),348,(width-36)/4,42);
-    place(HISTORY_SAVE,x,412,width,42);
+    place(HISTORY_SAVE,x,412,(width-12)/2,42);
     place(MIC_SETTINGS,x,476,(width-12)/2,42); place(UPDATE,x+(width-12)/2+12,476,(width-12)/2,42);
     InvalidateRect(window_,nullptr,FALSE);
 }
@@ -196,7 +205,7 @@ void App::layout() {
 void App::setPage(int page) {
     page_ = page;
     for (const auto& c : controls_) ShowWindow(c.window,c.page == -1 || c.page == page ? SW_SHOW : SW_HIDE);
-    SetWindowTextW(control(TITLE),page == 0 ? L"Dictation" : page == 1 ? L"History" : L"Settings");
+    SetWindowTextW(control(TITLE),page==3 ? L"Dashboard" : page == 0 ? L"Dictation" : page == 1 ? L"History" : L"Settings");
     layout();
     for (int i=0;i<3;++i) InvalidateRect(control(NAV_DICTATION+i),nullptr,TRUE);
 }
@@ -204,6 +213,7 @@ void App::setStatus(const std::wstring& text) { SetWindowTextW(control(STATUS),t
 
 void App::refresh() {
     const bool idle = state_ == State::Ready;
+    SetWindowTextW(control(146),state_==State::Recording?L"Stop and transcribe":L"Start recording"); EnableWindow(control(146),idle || state_==State::Recording);
     if (idle) SendMessageW(control(METER),PBM_SETPOS,0,0);
     SetWindowTextW(control(RECORD),state_ == State::Recording ? L"Stop and transcribe" : L"Start recording");
     EnableWindow(control(RECORD),idle || state_ == State::Recording);
@@ -220,14 +230,77 @@ void App::refresh() {
     const std::wstring model = model_.empty() ? L"Local model\r\nNot downloaded" : L"Local model\r\n" + std::filesystem::path(model_).filename().wstring();
     SetWindowTextW(control(MODEL_LABEL),model.c_str());
     SetWindowTextW(control(HOTKEY_LABEL),(L"Shortcut: " + (hotkey_.activeHotkeyLabel().empty() ? std::wstring(L"not set") : hotkey_.activeHotkeyLabel())).c_str());
+    SetWindowTextW(control(145),holdMode_ ? L"Shortcut mode: Hold" : L"Shortcut mode: Toggle");
     if (overlay_) {
         if (state_ == State::Recording || state_ == State::Transcribing) {
             MONITORINFO info{sizeof(info)};
             GetMonitorInfoW(MonitorFromWindow(target_.foregroundWindow ? target_.foregroundWindow : window_,MONITOR_DEFAULTTOPRIMARY),&info);
             SetWindowPos(overlay_,HWND_TOPMOST,(info.rcWork.left+info.rcWork.right-px(220))/2,info.rcWork.bottom-px(62),px(220),px(44),SWP_NOACTIVATE|SWP_SHOWWINDOW);
+            SetWindowRgn(overlay_,nullptr,FALSE);
             InvalidateRect(overlay_,nullptr,TRUE);
-        } else ShowWindow(overlay_,SW_HIDE);
+        } else positionNode();
     }
+}
+
+void App::positionNode() {
+    MONITORINFO mon{sizeof(mon)}; GetMonitorInfoW(MonitorFromWindow(GetForegroundWindow(),MONITOR_DEFAULTTOPRIMARY),&mon);
+    int cx=(mon.rcWork.left+mon.rcWork.right)/2, bottom=mon.rcWork.bottom-px(6);
+    POINT cursor{}; GetCursorPos(&cursor);
+    RECT region{cx-px(nodeExpanded_?110:32),bottom-px(nodeExpanded_?42:6),cx+px(nodeExpanded_?110:32),bottom};
+    nodeExpanded_=PtInRect(&region,cursor)!=FALSE;
+    int w=px(nodeExpanded_?220:64),h=px(nodeExpanded_?42:6);
+    RECT old{}; GetWindowRect(overlay_,&old);
+    if(!IsWindowVisible(overlay_) || old.left!=cx-w/2 || old.top!=bottom-h || old.right-old.left!=w) {
+        SetWindowPos(overlay_,HWND_TOPMOST,cx-w/2,bottom-h,w,h,SWP_SHOWWINDOW|SWP_NOACTIVATE);
+        SetWindowRgn(overlay_,CreateRoundRectRgn(0,0,w+1,h+1,h,h),TRUE);
+        InvalidateRect(overlay_,nullptr,TRUE);
+    }
+}
+static std::wstring dayKey(const tm& day) {
+    wchar_t key[16]{}; wcsftime(key,16,L"%Y-%m-%d",&day); return key;
+}
+void App::recordActivity() {
+    time_t now=time(nullptr); tm local{}; localtime_s(&local,&now);
+    auto section=dayKey(local); int words=0; bool word=false;
+    for(wchar_t c:latestText_) { bool next=!iswspace(c); if(next&&!word) ++words; word=next; }
+    auto path=dataDir_/L"activity.ini";
+    auto add=[&](const wchar_t* key,int n) {
+        auto total=GetPrivateProfileIntW(section.c_str(),key,0,path.c_str())+n;
+        WritePrivateProfileStringW(section.c_str(),key,std::to_wstring(total).c_str(),path.c_str());
+    };
+    add(L"Words",words); add(L"Captures",1); add(L"Seconds",static_cast<int>(audio_.size()/16000));
+    InvalidateRect(window_,nullptr,FALSE);
+}
+void App::paintDashboard(HDC dc) {
+    RECT client{}; GetClientRect(window_,&client);
+    int x=px(248), width=client.right-x-px(28), gap=px(12);
+    auto path=dataDir_/L"activity.ini";
+    time_t now=time(nullptr); tm day{}; localtime_s(&day,&now); int today=(day.tm_wday+6)%7;
+    day.tm_hour=12; day.tm_mday-=today; day.tm_isdst=-1; mktime(&day);
+    int counts[7]{},week=0,captures=0,seconds=0,peak=1;
+    for(int i=0;i<7;i++) {
+        auto key=dayKey(day); counts[i]=GetPrivateProfileIntW(key.c_str(),L"Words",0,path.c_str());
+        week+=counts[i]; peak=std::max(peak,counts[i]);
+        captures+=GetPrivateProfileIntW(key.c_str(),L"Captures",0,path.c_str()); seconds+=GetPrivateProfileIntW(key.c_str(),L"Seconds",0,path.c_str());
+        day.tm_mday++; day.tm_isdst=-1; mktime(&day);
+    }
+    auto label=[&](RECT r,const std::wstring& s,HFONT font,COLORREF color){
+        SelectObject(dc,font); SetBkMode(dc,TRANSPARENT); SetTextColor(dc,color); DrawTextW(dc,s.c_str(),-1,&r,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS);
+    };
+    const wchar_t* names[]={L"Today's words",L"Weekly words",L"Average WPM",L"Dictations"};
+    int values[]={counts[today],week,seconds?static_cast<int>(60LL*week/seconds):0,captures};
+    for(int i=0;i<4;i++){RECT r{x+i*(width+gap)/4,px(155),x+(i+1)*(width+gap)/4-gap,px(246)};
+        FillRect(dc,&r,surface_); InflateRect(&r,-px(10),-px(10)); label(r,names[i],smallFont_,MUTED); r.top+=px(26);label(r,std::to_wstring(values[i]),titleFont_,INK);}
+    RECT chart{x,px(262),client.right-px(28),client.bottom-px(28)}; FillRect(dc,&chart,surface_);
+    InflateRect(&chart,-px(16),-px(16)); label(chart,L"Weekly activity",font_,INK);
+    const wchar_t* days[]={L"Mon",L"Tue",L"Wed",L"Thu",L"Fri",L"Sat",L"Sun"};
+    HBRUSH yellow=CreateSolidBrush(YELLOW);
+    for(int i=0;i<7;i++){int left=chart.left+i*(chart.right-chart.left)/7,base=chart.bottom-px(25);
+        int h=static_cast<int>((long long)(base-chart.top-px(55))*counts[i]/peak);
+        RECT bar{left,base-h,left+px(20),base};FillRect(dc,&bar,yellow);
+        RECT lab{left,base+px(5),chart.right,chart.bottom};label(lab,days[i],smallFont_,MUTED);
+        lab.top=base-h-px(20);label(lab,std::to_wstring(counts[i]),smallFont_,INK);}
+    DeleteObject(yellow);
 }
 
 void App::saveSettings() {
@@ -315,6 +388,7 @@ void App::finishWork() {
         model_ = result_.text; saveSettings(); setPage(0); setStatus(L"Model ready. Choose a language and start recording.");
     } else if (!result_.text.empty()) {
         latestText_ = result_.text;
+        recordActivity();
         SetWindowTextW(control(TEXT),latestText_.c_str());
         const bool saved = remember(latestText_);
         std::wstring reason;
@@ -395,6 +469,10 @@ void App::loadHistory() {
 void App::command(int id, int notification) {
     if (id >= NAV_DICTATION && id <= NAV_SETTINGS) { setPage(id - NAV_DICTATION); return; }
     switch (id) {
+    case 104: setPage(3); break;
+    case 146: toggleRecording({}); break;
+    case 147: setPage(1); break;
+    case 145: if(state_==State::Ready){holdMode_=!holdMode_; WritePrivateProfileStringW(L"Settings",L"HoldToTalk",holdMode_?L"1":L"0",settingsPath_.c_str()); refresh();} break;
     case RECORD: toggleRecording({}); break;
     case IDM_DICTATOR_TEST_INSERT: toggleRecording(trayTarget_); break;
     case CANCEL: cancelWork(); break;
@@ -431,7 +509,7 @@ void App::drawButton(const DRAWITEMSTRUCT& item) {
     RECT r = item.rcItem;
     const int id = static_cast<int>(item.CtlID);
     FillRect(item.hDC,&r,id >= NAV_DICTATION && id <= NAV_SETTINGS ? surface_ : background_);
-    const bool accent = id == RECORD || id == DOWNLOAD || id == NAV_DICTATION + page_ ||
+    const bool accent = id == RECORD || id==146 || id == DOWNLOAD || id == NAV_DICTATION + page_ ||
         (id == LANGUAGE && language_ == "auto") || (id == LANGUAGE_EN && language_ == "en") || (id == LANGUAGE_BG && language_ == "bg");
     const bool enabled = !(item.itemState & ODS_DISABLED);
     COLORREF color = accent && enabled ? YELLOW : SURFACE;
@@ -462,9 +540,26 @@ LRESULT CALLBACK App::WindowProc(HWND window, UINT message, WPARAM wParam, LPARA
     }
     case WM_SIZE: app->layout(); return 0;
     case WM_COMMAND: app->command(LOWORD(wParam),HIWORD(wParam)); return 0;
-    case WM_HOTKEY: if (wParam == ID_DICTATOR_HOTKEY && !app->setupDialog_) app->toggleRecording(app->focus_.captureCurrentTarget()); return 0;
+    case WM_HOTKEY:
+        if(wParam==ID_DICTATOR_HOTKEY && !app->setupDialog_ && !app->held_) {
+            if(app->holdMode_ && app->hotkeyChoice_==IDM_DICTATOR_SET_RIGHT_ALT) return 0;
+            const bool start=app->state_==State::Ready;
+            app->toggleRecording(start ? app->focus_.captureCurrentTarget() : FocusTarget{});
+            app->held_=start && app->holdMode_ && app->state_==State::Recording;
+        } return 0;
+    case WM_APP+7:
+        if(app->holdMode_ && !app->held_ && app->state_==State::Ready && !app->setupDialog_) {
+            app->toggleRecording(app->focus_.captureCurrentTarget()); app->held_=app->state_==State::Recording;
+        } return 0;
     case WM_WORK_DONE: app->finishWork(); return 0;
     case WM_TIMER:
+        if(app->held_) {
+            int key=app->hotkeyChoice_==IDM_DICTATOR_SET_F8 ? VK_F8 : app->hotkeyChoice_==IDM_DICTATOR_SET_RIGHT_ALT ? VK_RMENU : VK_SPACE;
+            if(!(GetAsyncKeyState(key)&0x8000) || app->state_!=State::Recording) {
+                app->held_=false; if(app->state_==State::Recording) app->toggleRecording({});
+            }
+        }
+        if(app->state_==State::Ready) app->positionNode();
         if (app->completed_) app->finishWork();
         if (app->state_ == State::Recording) {
             const auto seconds = (GetTickCount64()-app->started_)/1000;
@@ -499,6 +594,7 @@ LRESULT CALLBACK App::WindowProc(HWND window, UINT message, WPARAM wParam, LPARA
         DrawTextW(dc,L"Local voice workspace",-1,&label,DT_LEFT);
         label = {app->px(28),r.bottom-app->px(90),app->px(205),r.bottom-app->px(20)};
         DrawTextW(dc,L"Offline recognition\nYour audio stays here",-1,&label,DT_LEFT|DT_WORDBREAK);
+        if(app->page_==3) app->paintDashboard(dc);
         EndPaint(window,&paint); return 0;
     }
     case WM_CLOSE:
@@ -517,13 +613,24 @@ LRESULT CALLBACK App::OverlayProc(HWND window, UINT message, WPARAM wParam, LPAR
     if (message == WM_NCCREATE) { app = static_cast<App*>(reinterpret_cast<CREATESTRUCTW*>(lParam)->lpCreateParams); SetWindowLongPtrW(window,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(app)); }
     if (!app) return DefWindowProcW(window,message,wParam,lParam);
     if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
-    if (message == WM_LBUTTONUP) { if (app->state_ == State::Recording) app->toggleRecording({}); return 0; }
+    if (message == WM_LBUTTONUP) {
+        if(app->state_==State::Recording) app->toggleRecording({});
+        else if(app->state_==State::Ready && app->nodeExpanded_) {
+            int x=LOWORD(lParam);
+            if(x<app->px(62)) app->command(app->language_=="auto"?LANGUAGE_EN:app->language_=="en"?LANGUAGE_BG:LANGUAGE);
+            else if(x>app->px(152)) app->command(IDM_DICTATOR_SHOW_STATUS);
+            else app->toggleRecording(app->focus_.captureCurrentTarget());
+        } return 0;
+    }
     if (message == WM_PAINT) {
         PAINTSTRUCT p{}; HDC dc = BeginPaint(window,&p); RECT r{}; GetClientRect(window,&r);
         FillRect(dc,&r,app->surface_); SetBkMode(dc,TRANSPARENT); SelectObject(dc,app->font_);
         SetTextColor(dc,app->state_ == State::Recording ? RGB(255,112,105) : RGB(105,199,255));
         const auto text = app->state_ == State::Recording ? std::wstring(L"Recording  /  Stop") : L"Transcribing  " + std::to_wstring(app->progress_.load()) + L"%";
-        DrawTextW(dc,text.c_str(),-1,&r,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+        if(app->state_==State::Ready) {
+            if(!app->nodeExpanded_) { HBRUSH b=CreateSolidBrush(YELLOW); FillRect(dc,&r,b); DeleteObject(b); }
+            else { SetTextColor(dc,YELLOW); std::wstring label=(app->language_=="auto"?std::wstring(L"Auto"):app->language_=="en"?L"EN":L"BG")+L"       Record       Open"; DrawTextW(dc,label.c_str(),-1,&r,DT_CENTER|DT_VCENTER|DT_SINGLELINE); }
+        } else DrawTextW(dc,text.c_str(),-1,&r,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
         EndPaint(window,&p); return 0;
     }
     return DefWindowProcW(window,message,wParam,lParam);

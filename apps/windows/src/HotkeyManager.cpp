@@ -18,7 +18,7 @@ LRESULT CALLBACK HotkeyManager::hookProc(int code, WPARAM wParam, LPARAM lParam)
         if (!(key->flags & LLKHF_INJECTED)) {
             const bool down = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
             if (key->vkCode == VK_RMENU) {
-                if (down && !altDown_) { altDown_ = true; altUsed_ = false; }
+                if (down && !altDown_) { altDown_ = true; altUsed_ = false; PostMessageW(hookWindow_,WM_APP+7,0,0); }
                 else if (!down && altDown_) {
                     altDown_ = false;
                     if (!altUsed_ && hookWindow_) PostMessageW(hookWindow_, WM_HOTKEY, ID_DICTATOR_HOTKEY, 0);

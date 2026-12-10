@@ -176,7 +176,7 @@ void ui(const std::wstring& exe) {
     const int dpi=dpiText[0] ? _wtoi(dpiText) : 96;
     for (auto size : {SIZE{900,580},SIZE{900,680},SIZE{1400,900}}) {
         SetWindowPos(app.window,nullptr,40,40,MulDiv(size.cx,dpi,96),MulDiv(size.cy,dpi,96),SWP_NOZORDER);
-        for (int page : {101,102,103}) {
+        for (int page : {101,102,103,104}) {
             SendMessageW(app.window,WM_COMMAND,page,0); pump();
             RECT outer{}; GetWindowRect(app.window,&outer);
             const int w=outer.right-outer.left,h=outer.bottom-outer.top;
@@ -199,6 +199,9 @@ void ui(const std::wstring& exe) {
             }
         }
     }
+    SendMessageW(app.window,WM_COMMAND,104,0); check(text(GetDlgItem(app.window,110))==L"Dashboard","dashboard navigation");
+    SendMessageW(app.window,WM_COMMAND,145,0); check(GetPrivateProfileIntW(L"Settings",L"HoldToTalk",0,settings.c_str())==1,"hold mode persists");
+    SendMessageW(app.window,WM_COMMAND,145,0);
     SendMessageW(app.window,WM_COMMAND,101,0); SendMessageW(app.window,WM_COMMAND,113,0); pump();
     const auto status=text(GetDlgItem(app.window,111));
     std::cout << "UI setup status: " << toUtf8(status) << std::endl;

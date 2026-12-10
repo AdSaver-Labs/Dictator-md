@@ -32,6 +32,10 @@ private:
     void configureHotkey(int id);
     void setStatus(const std::wstring& text);
     void refresh();
+    void paintDashboard(HDC dc);
+    void positionNode();
+    void recordActivity();
+    bool nodeExpanded_=false, held_=false, holdMode_=false;
     void saveSettings();
     bool remember(const std::wstring& text);
     void loadHistory();
