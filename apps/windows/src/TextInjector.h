@@ -6,9 +6,7 @@
 
 class TextInjector {
 public:
-    bool insertText(const FocusTarget& target, const std::wstring& text) const;
-
-private:
-    static bool putUnicodeTextOnClipboard(const std::wstring& text);
-    static void sendPasteShortcut();
+    // True means paste was submitted, not verified by an arbitrary external editor.
+    bool insertText(const FocusTarget& target, const std::wstring& text, HWND owner) const;
+    static bool putUnicodeTextOnClipboard(const std::wstring& text, HWND owner);
 };

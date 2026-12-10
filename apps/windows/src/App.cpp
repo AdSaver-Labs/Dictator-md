@@ -1,250 +1,461 @@
 #include "App.h"
-
+#include "ModelDownload.h"
 #include "WindowsIds.h"
-
+#include <commdlg.h>
+#include <commctrl.h>
+#include <dwmapi.h>
+#include <shlobj.h>
 #include <algorithm>
-#include <string>
+#include <fstream>
+#include <iterator>
+#include <sstream>
 
-App::App() = default;
+namespace {
+constexpr int NAV_DICTATION = 101, NAV_HISTORY = 102, NAV_SETTINGS = 103;
+constexpr int TITLE = 110, STATUS = 111, LANGUAGE = 112, RECORD = 113, CANCEL = 114, COPY = 115, TEXT = 116, METER = 117, RETRY = 118;
+constexpr int HISTORY_LIST = 120, HISTORY_TEXT = 121, HISTORY_COPY = 122, HISTORY_CLEAR = 123;
+constexpr int MODEL_LABEL = 130, DOWNLOAD = 131, BROWSE = 132, LANGUAGE_LABEL = 133, HISTORY_SAVE = 134, MIC_SETTINGS = 135, HOTKEY_LABEL = 136, UPDATE = 137;
+constexpr UINT WM_WORK_DONE = WM_APP + 2;
+constexpr COLORREF BG = RGB(18,20,23), SURFACE = RGB(29,32,36), INK = RGB(237,239,242), MUTED = RGB(160,166,175), YELLOW = RGB(255,209,64);
+std::wstring windowText(HWND window) {
+    std::wstring result(GetWindowTextLengthW(window) + 1, 0);
+    GetWindowTextW(window, result.data(), static_cast<int>(result.size()));
+    result.resize(wcslen(result.c_str()));
+    return result;
+}
+}
 
 int App::run(HINSTANCE instance, int showCommand) {
-    if (!createMainWindow(instance, showCommand)) {
-        MessageBoxW(nullptr, L"Failed to create Dictator-md window.", L"Dictator-md", MB_ICONERROR);
-        return 1;
-    }
-
-    tray_.create(window_, instance, hotkey_.activeHotkeyLabel());
-
+    PWSTR local = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) return 1;
+    dataDir_ = std::filesystem::path(local) / L"Dictator-md";
+    CoTaskMemFree(local);
+    std::filesystem::create_directories(dataDir_ / L"Models");
+    settingsPath_ = dataDir_ / L"settings.ini";
+    wchar_t model[32768]{};
+    GetPrivateProfileStringW(L"Settings", L"Model", L"", model, 32768, settingsPath_.c_str());
+    model_ = model;
+    if (model_.empty() && std::filesystem::exists(dataDir_ / L"Models/ggml-small-q5_1.bin"))
+        model_ = (dataDir_ / L"Models/ggml-small-q5_1.bin").wstring();
+    int lang = GetPrivateProfileIntW(L"Settings", L"Language", 0, settingsPath_.c_str());
+    language_ = lang == 1 ? "en" : lang == 2 ? "bg" : "auto";
+    saveHistory_ = GetPrivateProfileIntW(L"Settings", L"SaveHistory", 0, settingsPath_.c_str()) != 0;
+    hotkeyChoice_ = GetPrivateProfileIntW(L"Settings", L"Hotkey", 0, settingsPath_.c_str());
+    background_ = CreateSolidBrush(BG); surface_ = CreateSolidBrush(SURFACE);
+    font_ = CreateFontW(-17,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+    titleFont_ = CreateFontW(-28,0,0,0,FW_SEMIBOLD,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+    smallFont_ = CreateFontW(-14,0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
+    icon_ = LoadIconW(instance, MAKEINTRESOURCEW(1));
+    WNDCLASSW cls{};
+    cls.lpfnWndProc = WindowProc; cls.hInstance = instance; cls.lpszClassName = L"DictatorMDWindowsMainWindow";
+    cls.hCursor = LoadCursorW(nullptr, IDC_ARROW); cls.hbrBackground = background_; cls.hIcon = icon_;
+    RegisterClassW(&cls);
+    window_ = CreateWindowExW(0, cls.lpszClassName, L"Dictator-md", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+        CW_USEDEFAULT, CW_USEDEFAULT, 1040, 740, nullptr, nullptr, instance, this);
+    if (!window_) return 1;
+    BOOL dark = TRUE;
+    DwmSetWindowAttribute(window_, 20, &dark, sizeof(dark));
+    cls.lpfnWndProc = OverlayProc; cls.lpszClassName = L"DictatorMDRecordingIndicator";
+    RegisterClassW(&cls);
+    overlay_ = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, cls.lpszClassName, L"",
+        WS_POPUP, 0,0,220,44, nullptr,nullptr,instance,this);
+    tray_.create(window_, instance, L"");
     ShowWindow(window_, showCommand == SW_SHOWDEFAULT ? SW_SHOWNORMAL : showCommand);
     UpdateWindow(window_);
-
-    MSG message;
+    loadHistory();
+    if (hotkeyChoice_) configureHotkey(hotkeyChoice_);
+    SetTimer(window_, 1, 100, nullptr);
+    MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
-        TranslateMessage(&message);
-        DispatchMessageW(&message);
+        if (!IsDialogMessageW(window_, &message)) { TranslateMessage(&message); DispatchMessageW(&message); }
     }
-
-    hotkey_.unregister(window_);
-    tray_.destroy();
+    cancel_ = true;
+    capture_.stop();
+    if (worker_.joinable()) worker_.join();
+    hotkey_.unregister(window_); tray_.destroy();
+    if (IsWindow(overlay_)) DestroyWindow(overlay_);
+    DeleteObject(font_); DeleteObject(titleFont_); DeleteObject(smallFont_);
+    DeleteObject(background_); DeleteObject(surface_);
     return static_cast<int>(message.wParam);
 }
 
-bool App::createMainWindow(HINSTANCE instance, int showCommand) {
-    constexpr wchar_t className[] = L"DictatorMDWindowsMainWindow";
+HWND App::add(int id, int page, const wchar_t* type, const wchar_t* text, DWORD style) {
+    const bool button = _wcsicmp(type, L"BUTTON") == 0;
+    HWND item = CreateWindowExW(0, type, text, WS_CHILD | WS_VISIBLE | style |
+        (button ? WS_TABSTOP | BS_OWNERDRAW : 0), 0,0,10,10, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr), nullptr);
+    SendMessageW(item, WM_SETFONT, reinterpret_cast<WPARAM>(id == TITLE ? titleFont_ : font_), TRUE);
+    controls_.push_back({item, page, id});
+    return item;
+}
+HWND App::control(int id) const { for (const auto& c : controls_) if (c.id == id) return c.window; return nullptr; }
 
-    WNDCLASSW windowClass = {};
-    windowClass.lpfnWndProc = App::WindowProc;
-    windowClass.hInstance = instance;
-    windowClass.lpszClassName = className;
-    windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-
-    if (!RegisterClassW(&windowClass)) {
-        return false;
-    }
-
-    window_ = CreateWindowExW(
-        0,
-        className,
-        L"Dictator-md",
-        WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-        CW_USEDEFAULT,
-        CW_USEDEFAULT,
-        940,
-        640,
-        nullptr,
-        nullptr,
-        instance,
-        this
-    );
-
-    if (!window_) {
-        return false;
-    }
-
-    ShowWindow(window_, showCommand == SW_SHOWDEFAULT ? SW_SHOWNORMAL : showCommand);
-    UpdateWindow(window_);
-    return true;
+void App::createControls() {
+    add(NAV_DICTATION,-1,L"BUTTON",L"Dictation");
+    add(NAV_HISTORY,-1,L"BUTTON",L"History");
+    add(NAV_SETTINGS,-1,L"BUTTON",L"Settings");
+    add(TITLE,-1,L"STATIC",L"Dictation");
+    add(STATUS,-1,L"STATIC",L"Ready",SS_LEFT);
+    add(LANGUAGE_LABEL,0,L"STATIC",L"Language");
+    HWND language = add(LANGUAGE,0,L"COMBOBOX",L"",WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL);
+    for (const auto* name : {L"Auto detect",L"English",L"Bulgarian"}) SendMessageW(language, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
+    SendMessageW(language, CB_SETCURSEL, language_ == "en" ? 1 : language_ == "bg" ? 2 : 0, 0);
+    add(RECORD,0,L"BUTTON",L"Start recording");
+    add(CANCEL,0,L"BUTTON",L"Cancel");
+    add(METER,0,PROGRESS_CLASSW,L"",PBS_SMOOTH);
+    SendMessageW(control(METER),PBM_SETBARCOLOR,0,YELLOW);
+    SendMessageW(control(METER),PBM_SETBKCOLOR,0,SURFACE);
+    add(TEXT,0,L"EDIT",L"",WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL);
+    add(COPY,0,L"BUTTON",L"Copy transcript");
+    add(RETRY,0,L"BUTTON",L"Retry transcription");
+    add(HISTORY_LIST,1,L"LISTBOX",L"",WS_TABSTOP | LBS_NOTIFY | WS_VSCROLL | LBS_NOINTEGRALHEIGHT);
+    add(HISTORY_TEXT,1,L"EDIT",L"",WS_TABSTOP | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL);
+    add(HISTORY_COPY,1,L"BUTTON",L"Copy selected");
+    add(HISTORY_CLEAR,1,L"BUTTON",L"Clear history");
+    add(MODEL_LABEL,2,L"STATIC",L"",SS_LEFT);
+    add(DOWNLOAD,2,L"BUTTON",L"Download model (190 MB)");
+    add(BROWSE,2,L"BUTTON",L"Choose local model...");
+    add(HOTKEY_LABEL,2,L"STATIC",L"Shortcut: not set");
+    add(IDM_DICTATOR_SET_RIGHT_ALT,2,L"BUTTON",L"Right Alt");
+    add(IDM_DICTATOR_SET_F8,2,L"BUTTON",L"F8");
+    add(IDM_DICTATOR_SET_CTRL_ALT_SPACE,2,L"BUTTON",L"Ctrl + Alt + Space");
+    add(IDM_DICTATOR_CLEAR_HOTKEY,2,L"BUTTON",L"Clear shortcut");
+    add(HISTORY_SAVE,2,L"BUTTON",L"Save history on this device: Off");
+    add(MIC_SETTINGS,2,L"BUTTON",L"Microphone permissions");
+    add(UPDATE,2,L"BUTTON",L"Open latest release");
+    setPage(model_.empty() ? 2 : 0);
+    refresh();
+    if (model_.empty()) setStatus(L"Download the multilingual model to get started, or choose an existing whisper.cpp model.");
 }
 
-void App::createChildControls() {
-    if (statusLabel_) {
+void App::layout() {
+    RECT r{}; GetClientRect(window_,&r);
+    const int left = 220, margin = 28, x = left + margin, width = std::max(320L, r.right - x - margin);
+    auto place = [&](int id,int px,int py,int w,int h) { MoveWindow(control(id),px,py,w,h,TRUE); };
+    for (int i=0;i<3;++i) place(NAV_DICTATION+i,16,178+i*52,left-32,44);
+    place(TITLE,x,30,width,42); place(STATUS,x,82,width,64);
+    place(LANGUAGE_LABEL,x,158,100,26); place(LANGUAGE,x+104,151,180,180);
+    place(RECORD,x,206,(width-12)*2/3,44); place(CANCEL,x+(width-12)*2/3+12,206,(width-12)/3,44);
+    place(METER,x,264,width,6);
+    place(TEXT,x,292,width,std::max(80L,r.bottom-382));
+    place(COPY,x,r.bottom-68,(width-12)/2,42); place(RETRY,x+(width-12)/2+12,r.bottom-68,(width-12)/2,42);
+    place(HISTORY_LIST,x,154,width,134);
+    place(HISTORY_TEXT,x,304,width,std::max(80L,r.bottom-394));
+    place(HISTORY_COPY,x,r.bottom-68,(width-12)/2,42); place(HISTORY_CLEAR,x+(width-12)/2+12,r.bottom-68,(width-12)/2,42);
+    place(MODEL_LABEL,x,154,width,70);
+    place(DOWNLOAD,x,232,(width-12)/2,44); place(BROWSE,x+(width-12)/2+12,232,(width-12)/2,44);
+    place(HOTKEY_LABEL,x,306,width,28);
+    place(IDM_DICTATOR_SET_RIGHT_ALT,x,348,(width-24)/3,42);
+    place(IDM_DICTATOR_SET_F8,x+(width-24)/3+12,348,(width-24)/3,42);
+    place(IDM_DICTATOR_SET_CTRL_ALT_SPACE,x+2*((width-24)/3+12),348,(width-24)/3,42);
+    place(IDM_DICTATOR_CLEAR_HOTKEY,x,404,(width-12)/2,42);
+    place(HISTORY_SAVE,x,470,width,42);
+    place(MIC_SETTINGS,x,526,(width-12)/2,42); place(UPDATE,x+(width-12)/2+12,526,(width-12)/2,42);
+    InvalidateRect(window_,nullptr,FALSE);
+}
+
+void App::setPage(int page) {
+    page_ = page;
+    for (const auto& c : controls_) ShowWindow(c.window,c.page == -1 || c.page == page ? SW_SHOW : SW_HIDE);
+    SetWindowTextW(control(TITLE),page == 0 ? L"Dictation" : page == 1 ? L"History" : L"Settings");
+    layout();
+    for (int i=0;i<3;++i) InvalidateRect(control(NAV_DICTATION+i),nullptr,TRUE);
+}
+void App::setStatus(const std::wstring& text) { SetWindowTextW(control(STATUS),text.c_str()); }
+
+void App::refresh() {
+    const bool idle = state_ == State::Ready;
+    SetWindowTextW(control(RECORD),state_ == State::Recording ? L"Stop and transcribe" : L"Start recording");
+    EnableWindow(control(RECORD),idle || state_ == State::Recording);
+    EnableWindow(control(CANCEL),!idle);
+    EnableWindow(control(RETRY),idle && !audio_.empty());
+    EnableWindow(control(LANGUAGE),idle);
+    for (int id : {DOWNLOAD,BROWSE,IDM_DICTATOR_SET_RIGHT_ALT,IDM_DICTATOR_SET_F8,IDM_DICTATOR_SET_CTRL_ALT_SPACE,IDM_DICTATOR_CLEAR_HOTKEY})
+        EnableWindow(control(id),idle);
+    SetWindowTextW(control(HISTORY_SAVE),saveHistory_ ? L"Save history on this device: On" : L"Save history on this device: Off");
+    const std::wstring model = model_.empty() ? L"Local model\r\nNot downloaded" : L"Local model\r\n" + std::filesystem::path(model_).filename().wstring();
+    SetWindowTextW(control(MODEL_LABEL),model.c_str());
+    SetWindowTextW(control(HOTKEY_LABEL),(L"Shortcut: " + (hotkey_.activeHotkeyLabel().empty() ? std::wstring(L"not set") : hotkey_.activeHotkeyLabel())).c_str());
+    if (overlay_) {
+        if (state_ == State::Recording || state_ == State::Transcribing) {
+            MONITORINFO info{sizeof(info)};
+            GetMonitorInfoW(MonitorFromWindow(target_.foregroundWindow ? target_.foregroundWindow : window_,MONITOR_DEFAULTTOPRIMARY),&info);
+            SetWindowPos(overlay_,HWND_TOPMOST,(info.rcWork.left+info.rcWork.right-220)/2,info.rcWork.bottom-62,220,44,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+            InvalidateRect(overlay_,nullptr,TRUE);
+        } else ShowWindow(overlay_,SW_HIDE);
+    }
+}
+
+void App::saveSettings() {
+    WritePrivateProfileStringW(L"Settings",L"Model",model_.c_str(),settingsPath_.c_str());
+    WritePrivateProfileStringW(L"Settings",L"Language",language_ == "en" ? L"1" : language_ == "bg" ? L"2" : L"0",settingsPath_.c_str());
+    WritePrivateProfileStringW(L"Settings",L"SaveHistory",saveHistory_ ? L"1" : L"0",settingsPath_.c_str());
+    WritePrivateProfileStringW(L"Settings",L"Hotkey",std::to_wstring(hotkeyChoice_).c_str(),settingsPath_.c_str());
+}
+
+void App::toggleRecording(FocusTarget target) {
+    if (state_ == State::Recording) {
+        audio_ = capture_.stop();
+        MessageBeep(MB_OK);
+        beginTranscription();
         return;
     }
-
-    constexpr DWORD labelStyle = WS_CHILD | WS_VISIBLE;
-    constexpr DWORD buttonStyle = WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON;
-
-    infoLabel_ = CreateWindowExW(
-        0, L"STATIC",
-        L"Windows preview. Launch first, then choose a hotkey from the window or tray.",
-        labelStyle,
-        0, 0, 10, 10,
-        window_, nullptr, GetModuleHandleW(nullptr), nullptr);
-
-    statusLabel_ = CreateWindowExW(
-        0, L"STATIC",
-        L"Hotkey: not set yet",
-        labelStyle,
-        0, 0, 10, 10,
-        window_, nullptr, GetModuleHandleW(nullptr), nullptr);
-
-    rightAltButton_ = CreateWindowExW(0, L"BUTTON", L"Use Right Alt hotkey", buttonStyle, 0, 0, 10, 10, window_, reinterpret_cast<HMENU>(IDM_DICTATOR_SET_RIGHT_ALT), GetModuleHandleW(nullptr), nullptr);
-    f8Button_ = CreateWindowExW(0, L"BUTTON", L"Use F8 hotkey", buttonStyle, 0, 0, 10, 10, window_, reinterpret_cast<HMENU>(IDM_DICTATOR_SET_F8), GetModuleHandleW(nullptr), nullptr);
-    ctrlAltSpaceButton_ = CreateWindowExW(0, L"BUTTON", L"Use Ctrl+Alt+Space hotkey", buttonStyle, 0, 0, 10, 10, window_, reinterpret_cast<HMENU>(IDM_DICTATOR_SET_CTRL_ALT_SPACE), GetModuleHandleW(nullptr), nullptr);
-    clearButton_ = CreateWindowExW(0, L"BUTTON", L"Clear hotkey", buttonStyle, 0, 0, 10, 10, window_, reinterpret_cast<HMENU>(IDM_DICTATOR_CLEAR_HOTKEY), GetModuleHandleW(nullptr), nullptr);
-    testButton_ = CreateWindowExW(0, L"BUTTON", L"Test insert", buttonStyle, 0, 0, 10, 10, window_, reinterpret_cast<HMENU>(IDM_DICTATOR_TEST_INSERT), GetModuleHandleW(nullptr), nullptr);
-    exitButton_ = CreateWindowExW(0, L"BUTTON", L"Exit", buttonStyle, 0, 0, 10, 10, window_, reinterpret_cast<HMENU>(IDM_DICTATOR_EXIT), GetModuleHandleW(nullptr), nullptr);
-
-    refreshStatusText();
+    if (state_ != State::Ready) return;
+    if (model_.empty() || !std::filesystem::exists(model_)) {
+        setPage(2); setStatus(L"Choose or download a model before recording."); return;
+    }
+    if (target.password) { setStatus(L"Recording into password fields is disabled."); return; }
+    if (target.processId == GetCurrentProcessId()) target = {};
+    target_ = target;
+    target_.clipboardSequence = GetClipboardSequenceNumber();
+    std::wstring error;
+    if (!capture_.start(error)) { setStatus(error); return; }
+    audio_.clear();
+    state_ = State::Recording; started_ = GetTickCount64();
+    setStatus(L"Recording"); refresh(); MessageBeep(MB_OK);
 }
 
-void App::onHotkey() {
-    const auto target = focusTracker_.captureCurrentTarget();
-    const auto transcript = pipeline_.runPrototypeDictation();
-    if (!transcript.empty()) {
-        injector_.insertText(target, transcript);
+void App::beginTranscription() {
+    if (worker_.joinable()) worker_.join();
+    state_ = State::Transcribing; cancel_ = false; completed_ = false; progress_ = 0;
+    const auto model = model_; const auto language = language_;
+    refresh(); setStatus(L"Loading local model and transcribing...");
+    worker_ = std::thread([this,model,language] {
+        try { result_ = pipeline_.transcribe(audio_,model,language,cancel_,progress_); }
+        catch (const std::exception&) { result_ = {}; result_.error = L"Transcription could not finish. Check memory and try a smaller model."; }
+        catch (...) { result_ = {}; result_.error = L"Unexpected transcription error. Your previous transcripts are still available."; }
+        completed_.store(true);
+        PostMessageW(window_,WM_WORK_DONE,0,0);
+    });
+}
+
+void App::download() {
+    if (state_ != State::Ready) return;
+    if (MessageBoxW(window_,L"Download the 190 MB multilingual Whisper small model from Hugging Face? Once downloaded, dictation runs offline. English and Bulgarian are supported.",L"Download local model",MB_OKCANCEL|MB_ICONINFORMATION) != IDOK) return;
+    if (worker_.joinable()) worker_.join();
+    state_ = State::Downloading; cancel_ = false; completed_ = false; progress_ = 0; refresh();
+    const auto destination = dataDir_ / L"Models/ggml-small-q5_1.bin";
+    worker_ = std::thread([this,destination] {
+        result_ = {};
+        try { if (downloadModel(destination,cancel_,progress_,result_.error)) result_.text = destination.wstring(); }
+        catch (...) { result_.error = L"Download failed. Check free disk space and try again."; }
+        result_.cancelled = cancel_.load(); completed_.store(true); PostMessageW(window_,WM_WORK_DONE,0,0);
+    });
+}
+
+void App::finishWork() {
+    if (!completed_.exchange(false)) return;
+    if (worker_.joinable()) worker_.join();
+    const bool downloading = state_ == State::Downloading;
+    state_ = State::Ready;
+    if (closing_) { DestroyWindow(window_); return; }
+    if (result_.cancelled || cancel_) setStatus(L"Cancelled. Previous transcripts are unchanged.");
+    else if (!result_.error.empty()) setStatus(result_.error);
+    else if (downloading) {
+        model_ = result_.text; saveSettings(); setPage(0); setStatus(L"Model ready. Choose a language and start recording.");
+    } else if (!result_.text.empty()) {
+        latestText_ = result_.text;
+        SetWindowTextW(control(TEXT),latestText_.c_str());
+        remember(latestText_);
+        const bool sent = injector_.insertText(target_,latestText_,window_);
+        setStatus(sent ? L"Paste sent to the original field. Your transcript is also available below and in History."
+                      : L"Transcript ready. Automatic paste was not possible; use Copy transcript or History.");
+        audio_.clear();
+        MessageBeep(MB_OK);
+    }
+    refresh();
+}
+
+void App::cancelWork() {
+    if (state_ == State::Recording) { capture_.stop(); audio_.clear(); state_ = State::Ready; setStatus(L"Recording cancelled."); refresh(); }
+    else if (state_ != State::Ready) { cancel_ = true; setStatus(L"Cancelling..."); }
+}
+
+void App::selectModel() {
+    if (state_ != State::Ready) return;
+    wchar_t path[32768]{};
+    OPENFILENAMEW dialog{sizeof(dialog)};
+    dialog.hwndOwner = window_; dialog.lpstrFilter = L"Whisper GGML models (*.bin)\0*.bin\0\0";
+    dialog.lpstrFile = path; dialog.nMaxFile = 32768; dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (GetOpenFileNameW(&dialog)) { model_ = path; saveSettings(); refresh(); setStatus(L"Model selected. It will load on the next transcription."); }
+}
+
+void App::configureHotkey(int id) {
+    if (state_ != State::Ready) return;
+    bool ok = true;
+    if (id == IDM_DICTATOR_CLEAR_HOTKEY) hotkey_.unregister(window_);
+    else if (id == IDM_DICTATOR_SET_RIGHT_ALT) ok = hotkey_.registerRightAlt(window_);
+    else if (id == IDM_DICTATOR_SET_F8) ok = hotkey_.registerF8(window_);
+    else if (id == IDM_DICTATOR_SET_CTRL_ALT_SPACE) ok = hotkey_.registerCtrlAltSpace(window_);
+    else return;
+    hotkeyChoice_ = ok && id != IDM_DICTATOR_CLEAR_HOTKEY ? id : 0;
+    saveSettings(); refresh();
+    setStatus(ok ? L"Shortcut updated. Press once to record and again to transcribe."
+                 : L"That shortcut is unavailable. The app still works; choose another or use Start recording.");
+}
+
+void App::remember(const std::wstring& text) {
+    history_.insert(history_.begin(),text);
+    std::wstring preview = text.substr(0,100);
+    std::replace(preview.begin(),preview.end(),L'\n',L' ');
+    SendMessageW(control(HISTORY_LIST),LB_INSERTSTRING,0,reinterpret_cast<LPARAM>(preview.c_str()));
+    if (saveHistory_) {
+        try {
+            std::filesystem::create_directories(dataDir_ / L"History");
+            FILETIME time{}; GetSystemTimeAsFileTime(&time);
+            ULARGE_INTEGER stamp{}; stamp.LowPart = time.dwLowDateTime; stamp.HighPart = time.dwHighDateTime;
+            std::ofstream file(dataDir_ / L"History" / (std::to_wstring(stamp.QuadPart) + L".txt"),std::ios::binary);
+            file << toUtf8(text);
+            if (!file) setStatus(L"Transcript retained in this session, but history could not be saved to disk.");
+        } catch (...) { /* The transcript remains in the session even if disk storage fails. */ }
     }
 }
 
-void App::onTrayCommand(UINT command) {
-    switch (command) {
-    case IDM_DICTATOR_EXIT:
-        PostQuitMessage(0);
-        break;
-    case IDM_DICTATOR_SHOW_STATUS:
-        showStatus();
-        break;
-    case IDM_DICTATOR_SET_RIGHT_ALT:
-    case IDM_DICTATOR_SET_F8:
-    case IDM_DICTATOR_SET_CTRL_ALT_SPACE:
-    case IDM_DICTATOR_CLEAR_HOTKEY:
-        configureHotkey(command);
-        break;
-    case IDM_DICTATOR_TEST_INSERT:
-        onHotkey();
-        break;
-    default:
-        break;
+void App::loadHistory() {
+    if (!saveHistory_) return;
+    std::error_code error;
+    std::vector<std::filesystem::path> paths;
+    for (const auto& entry : std::filesystem::directory_iterator(dataDir_ / L"History",error))
+        if (entry.path().extension() == L".txt") paths.push_back(entry.path());
+    std::sort(paths.begin(),paths.end());
+    const bool saving = saveHistory_; saveHistory_ = false;
+    for (const auto& path : paths) {
+        if (std::filesystem::file_size(path,error) > 2 * 1024 * 1024) continue;
+        std::ifstream file(path,std::ios::binary);
+        std::string bytes((std::istreambuf_iterator<char>(file)),{});
+        if (!bytes.empty()) remember(fromUtf8(bytes));
+    }
+    saveHistory_ = saving;
+}
+
+void App::command(int id, int notification) {
+    if (id >= NAV_DICTATION && id <= NAV_SETTINGS) { setPage(id - NAV_DICTATION); return; }
+    switch (id) {
+    case RECORD: toggleRecording(focus_.captureCurrentTarget()); break;
+    case IDM_DICTATOR_TEST_INSERT: toggleRecording(trayTarget_); break;
+    case CANCEL: cancelWork(); break;
+    case COPY: setStatus(TextInjector::putUnicodeTextOnClipboard(windowText(control(TEXT)),window_) ? L"Transcript copied." : L"Clipboard is busy or transcript is empty. Try again."); break;
+    case RETRY: if (state_ == State::Ready && !audio_.empty()) { target_ = {}; beginTranscription(); } break;
+    case LANGUAGE: if (notification == CBN_SELCHANGE) {
+        const int index = static_cast<int>(SendMessageW(control(LANGUAGE),CB_GETCURSEL,0,0));
+        language_ = index == 1 ? "en" : index == 2 ? "bg" : "auto"; saveSettings();
+    } break;
+    case DOWNLOAD: download(); break;
+    case BROWSE: selectModel(); break;
+    case HISTORY_SAVE: saveHistory_ = !saveHistory_; saveSettings(); refresh(); break;
+    case HISTORY_LIST: if (notification == LBN_SELCHANGE) {
+        const auto index = static_cast<size_t>(SendMessageW(control(HISTORY_LIST),LB_GETCURSEL,0,0));
+        if (index < history_.size()) SetWindowTextW(control(HISTORY_TEXT),history_[index].c_str());
+    } break;
+    case HISTORY_COPY: setStatus(TextInjector::putUnicodeTextOnClipboard(windowText(control(HISTORY_TEXT)),window_) ? L"Copied." : L"Select a transcript first, or retry if the clipboard is busy."); break;
+    case HISTORY_CLEAR:
+        if (MessageBoxW(window_,L"Delete this app's saved and session transcript history?",L"Clear history",MB_YESNO|MB_ICONQUESTION) == IDYES) {
+            std::error_code e; std::filesystem::remove_all(dataDir_ / L"History",e);
+            history_.clear(); SendMessageW(control(HISTORY_LIST),LB_RESETCONTENT,0,0); SetWindowTextW(control(HISTORY_TEXT),L"");
+            setStatus(e ? L"Session history cleared, but saved files could not be deleted." : L"History cleared.");
+        } break;
+    case MIC_SETTINGS: ShellExecuteW(window_,L"open",L"ms-settings:privacy-microphone",nullptr,nullptr,SW_SHOWNORMAL); break;
+    case UPDATE: ShellExecuteW(window_,L"open",L"https://github.com/AdSaver-Labs/Dictator-md/releases/latest",nullptr,nullptr,SW_SHOWNORMAL); break;
+    case IDM_DICTATOR_SHOW_STATUS: ShowWindow(window_,SW_RESTORE); SetForegroundWindow(window_); break;
+    case IDM_DICTATOR_EXIT: PostMessageW(window_,WM_CLOSE,0,0); break;
+    default: configureHotkey(id); break;
     }
 }
 
-void App::refreshStatusText() {
-    const std::wstring hotkeyLabel = hotkey_.activeHotkeyLabel().empty()
-        ? std::wstring(L"Hotkey: not set yet")
-        : std::wstring(L"Hotkey: ") + hotkey_.activeHotkeyLabel();
-    if (statusLabel_) {
-        SetWindowTextW(statusLabel_, hotkeyLabel.c_str());
-    }
-}
-
-void App::showStatus() {
-    refreshStatusText();
-    ShowWindow(window_, SW_RESTORE);
-    SetForegroundWindow(window_);
-}
-
-void App::configureHotkey(UINT command) {
-    if (command == IDM_DICTATOR_CLEAR_HOTKEY) {
-        hotkey_.unregister(window_);
-        refreshStatusText();
-        return;
-    }
-
-    bool registered = false;
-    switch (command) {
-    case IDM_DICTATOR_SET_RIGHT_ALT:
-        registered = hotkey_.registerRightAlt(window_);
-        break;
-    case IDM_DICTATOR_SET_F8:
-        registered = hotkey_.registerF8(window_);
-        break;
-    case IDM_DICTATOR_SET_CTRL_ALT_SPACE:
-        registered = hotkey_.registerCtrlAltSpace(window_);
-        break;
-    default:
-        return;
-    }
-
-    if (registered) {
-        refreshStatusText();
-    }
+void App::drawButton(const DRAWITEMSTRUCT& item) {
+    RECT r = item.rcItem;
+    const int id = static_cast<int>(item.CtlID);
+    const bool accent = id == RECORD || id == DOWNLOAD || id == NAV_DICTATION + page_;
+    const bool enabled = !(item.itemState & ODS_DISABLED);
+    COLORREF color = accent && enabled ? YELLOW : SURFACE;
+    if (item.itemState & ODS_SELECTED) color = accent ? RGB(220,177,44) : RGB(45,49,56);
+    HBRUSH brush = CreateSolidBrush(color); HPEN pen = CreatePen(PS_SOLID,1,accent ? color : RGB(53,57,64));
+    auto oldBrush = SelectObject(item.hDC,brush); auto oldPen = SelectObject(item.hDC,pen);
+    RoundRect(item.hDC,r.left,r.top,r.right,r.bottom,12,12);
+    SelectObject(item.hDC,oldBrush); SelectObject(item.hDC,oldPen); DeleteObject(brush); DeleteObject(pen);
+    SetBkMode(item.hDC,TRANSPARENT); SetTextColor(item.hDC,!enabled ? MUTED : accent ? BG : INK);
+    SelectObject(item.hDC,font_);
+    auto text = windowText(item.hwndItem);
+    InflateRect(&r,-8,-4);
+    DrawTextW(item.hDC,text.c_str(),-1,&r,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+    if (item.itemState & ODS_FOCUS) { InflateRect(&r,-2,-2); DrawFocusRect(item.hDC,&r); }
 }
 
 LRESULT CALLBACK App::WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
-    App* app = nullptr;
-
+    App* app = reinterpret_cast<App*>(GetWindowLongPtrW(window,GWLP_USERDATA));
     if (message == WM_NCCREATE) {
-        const auto create = reinterpret_cast<CREATESTRUCTW*>(lParam);
-        app = static_cast<App*>(create->lpCreateParams);
-        app->window_ = window;
-        SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(app));
-    } else {
-        app = reinterpret_cast<App*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        app = static_cast<App*>(reinterpret_cast<CREATESTRUCTW*>(lParam)->lpCreateParams);
+        app->window_ = window; SetWindowLongPtrW(window,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(app));
     }
-
-    if (!app) {
-        return DefWindowProcW(window, message, wParam, lParam);
-    }
-
+    if (!app) return DefWindowProcW(window,message,wParam,lParam);
     switch (message) {
-    case WM_CREATE:
-        app->createChildControls();
-        return 0;
-    case WM_SIZE:
-        app->layoutControls(LOWORD(lParam), HIWORD(lParam));
-        return 0;
-    case WM_HOTKEY:
-        app->onHotkey();
-        return 0;
-    case WM_COMMAND:
-        app->onTrayCommand(LOWORD(wParam));
+    case WM_CREATE: app->createControls(); return 0;
+    case WM_GETMINMAXINFO: {
+        auto* info = reinterpret_cast<MINMAXINFO*>(lParam); info->ptMinTrackSize = {900,680}; return 0;
+    }
+    case WM_SIZE: app->layout(); return 0;
+    case WM_COMMAND: app->command(LOWORD(wParam),HIWORD(wParam)); return 0;
+    case WM_HOTKEY: if (wParam == ID_DICTATOR_HOTKEY) app->toggleRecording(app->focus_.captureCurrentTarget()); return 0;
+    case WM_WORK_DONE: app->finishWork(); return 0;
+    case WM_TIMER:
+        if (app->completed_) app->finishWork();
+        if (app->state_ == State::Recording) {
+            const auto seconds = (GetTickCount64()-app->started_)/1000;
+            app->setStatus(L"Recording  " + std::to_wstring(seconds/60) + L":" + (seconds%60 < 10 ? L"0" : L"") + std::to_wstring(seconds%60));
+            SendMessageW(app->control(METER),PBM_SETPOS,static_cast<int>(std::min(1.0f,app->capture_.level()*4)*100),0);
+            if (app->capture_.full() || app->capture_.interrupted()) app->toggleRecording({});
+        } else if (app->state_ == State::Transcribing || app->state_ == State::Downloading) {
+            if (!app->cancel_) app->setStatus((app->state_ == State::Transcribing ? L"Transcribing locally  " : L"Downloading verified model  ") + std::to_wstring(app->progress_.load()) + L"%");
+            SendMessageW(app->control(METER),PBM_SETPOS,app->progress_.load(),0);
+            InvalidateRect(app->overlay_,nullptr,FALSE);
+        }
         return 0;
     case WM_DICTATOR_TRAY:
         if (LOWORD(lParam) == WM_RBUTTONUP || LOWORD(lParam) == WM_LBUTTONUP) {
-            app->tray_.showMenu(window);
-        }
+            app->trayTarget_ = app->focus_.captureCurrentTarget(); app->tray_.showMenu(window);
+        } return 0;
+    case WM_DRAWITEM: app->drawButton(*reinterpret_cast<DRAWITEMSTRUCT*>(lParam)); return TRUE;
+    case WM_CTLCOLORSTATIC: case WM_CTLCOLOREDIT: case WM_CTLCOLORLISTBOX: {
+        HDC dc = reinterpret_cast<HDC>(wParam);
+        const HWND child = reinterpret_cast<HWND>(lParam);
+        const bool field = child == app->control(TEXT) || child == app->control(HISTORY_TEXT) || message != WM_CTLCOLORSTATIC;
+        SetTextColor(dc,INK); SetBkColor(dc,field ? SURFACE : BG);
+        return reinterpret_cast<LRESULT>(field ? app->surface_ : app->background_);
+    }
+    case WM_PAINT: {
+        PAINTSTRUCT paint{}; HDC dc = BeginPaint(window,&paint);
+        RECT r{}; GetClientRect(window,&r); RECT sidebar{0,0,220,r.bottom}; FillRect(dc,&sidebar,app->surface_);
+        DrawIconEx(dc,30,30,app->icon_,64,64,0,nullptr,DI_NORMAL);
+        SetBkMode(dc,TRANSPARENT); SetTextColor(dc,INK); SelectObject(dc,app->font_);
+        RECT label{28,112,208,142}; DrawTextW(dc,L"Dictator-md",-1,&label,DT_LEFT);
+        SelectObject(dc,app->smallFont_); SetTextColor(dc,MUTED); label.top=140; label.bottom=164;
+        DrawTextW(dc,L"Local voice workspace",-1,&label,DT_LEFT);
+        label = {28,r.bottom-90,205,r.bottom-20};
+        DrawTextW(dc,L"Offline recognition\nYour audio stays here",-1,&label,DT_LEFT|DT_WORDBREAK);
+        EndPaint(window,&paint); return 0;
+    }
+    case WM_CLOSE:
+        if (app->state_ != State::Ready && MessageBoxW(window,L"Cancel the current operation and quit?",L"Dictator-md",MB_YESNO|MB_ICONQUESTION) != IDYES) return 0;
+        app->closing_ = true; app->cancelWork();
+        if (app->state_ == State::Ready) DestroyWindow(window);
         return 0;
-    case WM_DESTROY:
-        PostQuitMessage(0);
-        return 0;
-    default:
-        return DefWindowProcW(window, message, wParam, lParam);
+    case WM_DESTROY: KillTimer(window,1); PostQuitMessage(0); return 0;
+    default: return DefWindowProcW(window,message,wParam,lParam);
     }
 }
 
-void App::layoutControls(int width, int) {
-    constexpr int margin = 24;
-    constexpr int gap = 12;
-    constexpr int buttonHeight = 34;
-
-    const int contentWidth = std::max(0, width - margin * 2);
-    const int buttonX = margin;
-    const int buttonY = 120;
-    const int wideButtonWidth = std::max(240, (contentWidth - gap) / 2);
-
-    if (infoLabel_) {
-        SetWindowPos(infoLabel_, nullptr, margin, margin, contentWidth, 30, SWP_NOZORDER);
+LRESULT CALLBACK App::OverlayProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    auto* app = reinterpret_cast<App*>(GetWindowLongPtrW(window,GWLP_USERDATA));
+    if (message == WM_NCCREATE) { app = static_cast<App*>(reinterpret_cast<CREATESTRUCTW*>(lParam)->lpCreateParams); SetWindowLongPtrW(window,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(app)); }
+    if (!app) return DefWindowProcW(window,message,wParam,lParam);
+    if (message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    if (message == WM_LBUTTONUP) { if (app->state_ == State::Recording) app->toggleRecording({}); return 0; }
+    if (message == WM_PAINT) {
+        PAINTSTRUCT p{}; HDC dc = BeginPaint(window,&p); RECT r{}; GetClientRect(window,&r);
+        FillRect(dc,&r,app->surface_); SetBkMode(dc,TRANSPARENT); SelectObject(dc,app->font_);
+        SetTextColor(dc,app->state_ == State::Recording ? RGB(255,112,105) : RGB(105,199,255));
+        const auto text = app->state_ == State::Recording ? std::wstring(L"Recording  /  Stop") : L"Transcribing  " + std::to_wstring(app->progress_.load()) + L"%";
+        DrawTextW(dc,text.c_str(),-1,&r,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+        EndPaint(window,&p); return 0;
     }
-    if (statusLabel_) {
-        SetWindowPos(statusLabel_, nullptr, margin, margin + 38, contentWidth, 28, SWP_NOZORDER);
-    }
-
-    if (rightAltButton_) {
-        SetWindowPos(rightAltButton_, nullptr, buttonX, buttonY, wideButtonWidth, buttonHeight, SWP_NOZORDER);
-    }
-    if (f8Button_) {
-        SetWindowPos(f8Button_, nullptr, buttonX + wideButtonWidth + gap, buttonY, wideButtonWidth, buttonHeight, SWP_NOZORDER);
-    }
-    if (ctrlAltSpaceButton_) {
-        SetWindowPos(ctrlAltSpaceButton_, nullptr, buttonX, buttonY + buttonHeight + gap, wideButtonWidth, buttonHeight, SWP_NOZORDER);
-    }
-    if (clearButton_) {
-        SetWindowPos(clearButton_, nullptr, buttonX + wideButtonWidth + gap, buttonY + buttonHeight + gap, wideButtonWidth, buttonHeight, SWP_NOZORDER);
-    }
-    if (testButton_) {
-        SetWindowPos(testButton_, nullptr, buttonX, buttonY + (buttonHeight + gap) * 2, wideButtonWidth, buttonHeight, SWP_NOZORDER);
-    }
-    if (exitButton_) {
-        SetWindowPos(exitButton_, nullptr, buttonX + wideButtonWidth + gap, buttonY + (buttonHeight + gap) * 2, wideButtonWidth, buttonHeight, SWP_NOZORDER);
-    }
+    return DefWindowProcW(window,message,wParam,lParam);
 }

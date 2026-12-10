@@ -10,7 +10,7 @@ bool TrayIcon::create(HWND window, HINSTANCE instance, const std::wstring& hotke
     data_.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     data_.uCallbackMessage = WM_DICTATOR_TRAY;
     (void)instance;
-    data_.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    data_.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
     wcscpy_s(data_.szTip, L"Dictator-md");
 
     menu_ = CreatePopupMenu();
@@ -19,9 +19,9 @@ bool TrayIcon::create(HWND window, HINSTANCE instance, const std::wstring& hotke
     }
 
     const std::wstring testInsertLabel = hotkeyLabel.empty()
-        ? std::wstring(L"Test insert")
-        : std::wstring(L"Test insert (") + hotkeyLabel + L")";
-    AppendMenuW(menu_, MF_STRING, IDM_DICTATOR_SHOW_STATUS, L"Show status");
+        ? std::wstring(L"Start / stop recording")
+        : std::wstring(L"Start / stop (") + hotkeyLabel + L")";
+    AppendMenuW(menu_, MF_STRING, IDM_DICTATOR_SHOW_STATUS, L"Open Dictator-md");
     AppendMenuW(menu_, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu_, MF_STRING, IDM_DICTATOR_SET_RIGHT_ALT, L"Use Right Alt hotkey");
     AppendMenuW(menu_, MF_STRING, IDM_DICTATOR_SET_F8, L"Use F8 hotkey");

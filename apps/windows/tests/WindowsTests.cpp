@@ -1,0 +1,155 @@
+#include "AudioCapture.h"
+#include "DictationPipeline.h"
+#include "FocusTracker.h"
+#include "HotkeyManager.h"
+#include "TextInjector.h"
+#include "ModelDownload.h"
+#include <windows.h>
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <vector>
+
+namespace {
+void check(bool value, const char* message) { if (!value) throw std::runtime_error(message); std::cout << "PASS " << message << std::endl; }
+void pump(int milliseconds = 100) {
+    const ULONGLONG until = GetTickCount64() + milliseconds;
+    do { MSG msg{}; while (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); } Sleep(5); } while (GetTickCount64() < until);
+}
+std::wstring text(HWND window) {
+    DWORD_PTR length = 0;
+    SendMessageTimeoutW(window,WM_GETTEXTLENGTH,0,0,SMTO_ABORTIFHUNG,500,&length);
+    std::wstring out(static_cast<size_t>(length) + 1,0);
+    SendMessageTimeoutW(window,WM_GETTEXT,out.size(),reinterpret_cast<LPARAM>(out.data()),SMTO_ABORTIFHUNG,500,nullptr);
+    out.resize(wcslen(out.c_str())); return out;
+}
+LRESULT CALLBACK editorProc(HWND w,UINT m,WPARAM wp,LPARAM lp) {
+    if (m == WM_CREATE) CreateWindowExW(0,L"EDIT",L"prefix ",WS_VISIBLE|WS_CHILD|ES_MULTILINE,10,10,400,200,w,reinterpret_cast<HMENU>(1),GetModuleHandleW(nullptr),nullptr);
+    if (m == WM_APP + 5) { SetForegroundWindow(w); SetFocus(GetDlgItem(w,1)); SendMessageW(GetDlgItem(w,1),EM_SETSEL,7,7); return 0; }
+    if (m == WM_CLOSE) { DestroyWindow(w); return 0; }
+    if (m == WM_DESTROY) { PostQuitMessage(0); return 0; }
+    return DefWindowProcW(w,m,wp,lp);
+}
+int editor(const wchar_t* name) {
+    WNDCLASSW cls{}; cls.lpfnWndProc = editorProc; cls.hInstance = GetModuleHandleW(nullptr); cls.lpszClassName = L"DictatorTestEditor";
+    RegisterClassW(&cls);
+    HWND w = CreateWindowExW(0,cls.lpszClassName,name,WS_OVERLAPPEDWINDOW|WS_VISIBLE,100,100,460,300,nullptr,nullptr,cls.hInstance,nullptr);
+    ShowWindow(w,SW_SHOW);
+    MSG msg{}; while (GetMessageW(&msg,nullptr,0,0)>0) { TranslateMessage(&msg); DispatchMessageW(&msg); } return 0;
+}
+struct Process {
+    PROCESS_INFORMATION process{};
+    HWND window = nullptr;
+    ~Process() { if (window) PostMessageW(window,WM_CLOSE,0,0); if (process.hProcess) { if (WaitForSingleObject(process.hProcess,2000) == WAIT_TIMEOUT) TerminateProcess(process.hProcess,1); CloseHandle(process.hProcess); CloseHandle(process.hThread); } }
+    void start(std::wstring command, const wchar_t* className, const wchar_t* title) {
+        STARTUPINFOW startup{sizeof(startup)};
+        check(CreateProcessW(nullptr,command.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&startup,&process),"spawn test process");
+        AllowSetForegroundWindow(process.dwProcessId);
+        for (int i=0;i<100 && !window;++i) { pump(50); window = FindWindowW(className,title); }
+        check(window != nullptr,"visible external window");
+    }
+    void focus() { AllowSetForegroundWindow(process.dwProcessId); SetForegroundWindow(window); SendMessageW(window,WM_APP+5,0,0); pump(); }
+};
+std::vector<float> wav(const std::filesystem::path& path) {
+    std::ifstream file(path,std::ios::binary);
+    char header[12]{}; file.read(header,12);
+    check(file && std::string(header,4)=="RIFF" && std::string(header+8,4)=="WAVE","WAV header");
+    bool format = false;
+    while (file) {
+        char id[4]; uint32_t size = 0; file.read(id,4); file.read(reinterpret_cast<char*>(&size),4);
+        if (!file || size > 20000000) break;
+        std::vector<char> bytes(size); file.read(bytes.data(),size); if (size&1) file.get();
+        if (std::string(id,4)=="fmt " && size>=16) {
+            uint16_t code=0,channels=0,bits=0; uint32_t rate=0;
+            memcpy(&code,bytes.data(),2); memcpy(&channels,bytes.data()+2,2); memcpy(&rate,bytes.data()+4,4); memcpy(&bits,bytes.data()+14,2);
+            format = code==1 && channels==1 && rate==16000 && bits==16;
+        }
+        if (std::string(id,4)=="data") {
+            check(format && file && size%2==0,"PCM16 mono 16k audio");
+            std::vector<float> samples(size/2);
+            for (size_t i=0;i<samples.size();++i) { int16_t v=0; memcpy(&v,bytes.data()+i*2,2); samples[i]=v/32768.0f; }
+            return samples;
+        }
+    }
+    throw std::runtime_error("Missing WAV samples");
+}
+void insertion(const std::wstring& payload) {
+    wchar_t exe[32768]{}; GetModuleFileNameW(nullptr,exe,32768);
+    Process original, other;
+    original.start(L"\"" + std::wstring(exe) + L"\" --editor original",L"DictatorTestEditor",L"original");
+    other.start(L"\"" + std::wstring(exe) + L"\" --editor other",L"DictatorTestEditor",L"other");
+    HWND owner = CreateWindowExW(0,L"STATIC",L"Clipboard owner",WS_OVERLAPPED,0,0,10,10,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+    original.focus();
+    auto target = FocusTracker().captureCurrentTarget();
+    check(target.foregroundWindow == original.window,"capture original destination");
+    other.focus();
+    check(TextInjector().insertText(target,payload,owner),"submit paste after focus moves to another app");
+    pump(300);
+    check(text(GetDlgItem(original.window,1)) == L"prefix " + payload,"actual original-editor text readback");
+    check(text(GetDlgItem(other.window,1)) == L"prefix ","other editor remains unchanged");
+    original.focus(); target = FocusTracker().captureCurrentTarget();
+    TextInjector::putUnicodeTextOnClipboard(L"user copied something",owner);
+    check(!TextInjector().insertText(target,L"wrong",owner),"new user clipboard blocks automatic overwrite");
+    target.clipboardSequence = GetClipboardSequenceNumber(); target.password = true;
+    check(!TextInjector().insertText(target,L"wrong",owner),"password fields blocked");
+    target.password = false;
+    SendMessageW(original.window,WM_CLOSE,0,0); original.window = nullptr;
+    check(!TextInjector().insertText(target,L"recover me",owner),"closed destination never retargeted");
+    check(text(GetDlgItem(other.window,1)) == L"prefix ","closed-target recovery leaves other editor intact");
+    DestroyWindow(owner);
+}
+void ui(const std::wstring& exe) {
+    Process app; app.start(L"\""+exe+L"\"",L"DictatorMDWindowsMainWindow",L"Dictator-md");
+    for (auto size : {SIZE{900,680},SIZE{1400,900}}) {
+        SetWindowPos(app.window,nullptr,40,40,size.cx,size.cy,SWP_NOZORDER);
+        for (int page : {101,102,103}) {
+            SendMessageW(app.window,WM_COMMAND,page,0); pump();
+            RECT client{}; GetClientRect(app.window,&client);
+            for (HWND child=GetWindow(app.window,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT)) {
+                if (!IsWindowVisible(child)) continue;
+                RECT bounds{}; GetWindowRect(child,&bounds); MapWindowPoints(nullptr,app.window,reinterpret_cast<POINT*>(&bounds),2);
+                check(bounds.left>=0 && bounds.top>=0 && bounds.right<=client.right && bounds.bottom<=client.bottom,"visible control fits window");
+            }
+        }
+    }
+    SendMessageW(app.window,WM_COMMAND,101,0); SendMessageW(app.window,WM_COMMAND,113,0); pump();
+    check(text(GetDlgItem(app.window,111)).find(L"model") != std::wstring::npos,"record without model provides setup error, not crash");
+    DWORD exit=0; GetExitCodeProcess(app.process.hProcess,&exit); check(exit==STILL_ACTIVE,"app stays responsive without model or hotkey");
+}
+}
+
+int wmain(int argc,wchar_t** argv) {
+    if (argc>=3 && std::wstring(argv[1])==L"--editor") return editor(argv[2]);
+    CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+    int status=0;
+    try {
+        if (argc>=3 && std::wstring(argv[1])==L"--ui") ui(argv[2]);
+        else if (argc>=3 && std::wstring(argv[1])==L"--download") {
+            std::atomic<bool> cancel{false}; std::atomic<int> progress{0}; std::wstring error;
+            check(downloadModel(argv[2],cancel,progress,error),"production model downloader size and SHA256 verification");
+        } else if (argc>=4 && std::wstring(argv[1])==L"--asr") {
+            auto audio = wav(argv[3]); DictationPipeline pipeline;
+            std::atomic<bool> cancel{false}; std::atomic<int> progress{0};
+            for (const auto& language : {"en","auto"}) {
+                auto result = pipeline.transcribe(audio,argv[2],language,cancel,progress);
+                std::cout << "Transcript: " << toUtf8(result.text) << std::endl;
+                check(result.error.empty() && result.text.find(L"country") != std::wstring::npos,"real Whisper recognizes English fixture");
+                insertion(result.text);
+            }
+            cancel=true;
+            check(pipeline.transcribe(audio,argv[2],"en",cancel,progress).cancelled,"cancelled transcription cannot produce pasteable text");
+        } else {
+            check(fromUtf8(toUtf8(L"English \u0411\u044a\u043b\u0433\u0430\u0440\u0438\u044f"))==L"English \u0411\u044a\u043b\u0433\u0430\u0440\u0438\u044f","Unicode round trip");
+            AudioCapture capture;
+            for (int i=0;i<20;++i) { std::wstring error; check(capture.start(error,true),"audio callback device start"); Sleep(60); auto samples=capture.stop(); check(!samples.empty(),"audio callback captured 16k samples"); }
+            DictationPipeline pipeline; std::atomic<bool> cancel{false}; std::atomic<int> progress{0};
+            check(!pipeline.transcribe({},L"missing","en",cancel,progress).error.empty(),"empty audio rejected");
+            check(!pipeline.transcribe(std::vector<float>(16000),L"missing","bg",cancel,progress).error.empty(),"silence rejected before recognition");
+            check(!pipeline.transcribe(std::vector<float>(16000,0.1f),L"missing","en",cancel,progress).error.empty(),"missing model recoverable error");
+            insertion(L"English and \u0411\u044a\u043b\u0433\u0430\u0440\u0438\u044f");
+        }
+    } catch (const std::exception& e) { std::cerr << "FAIL " << e.what() << std::endl; status=1; }
+    CoUninitialize(); return status;
+}

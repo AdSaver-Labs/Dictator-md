@@ -3,7 +3,30 @@
 #include "WindowsIds.h"
 
 bool HotkeyManager::registerRightAlt(HWND window) {
-    return registerCandidate(window, {0, VK_RMENU, L"Right Alt"});
+    unregister(window);
+    hookWindow_ = window;
+    hook_ = SetWindowsHookExW(WH_KEYBOARD_LL, hookProc, GetModuleHandleW(nullptr), 0);
+    if (!hook_) { hookWindow_ = nullptr; return false; }
+    registered_ = true;
+    activeHotkeyLabel_ = L"Right Alt";
+    return true;
+}
+
+LRESULT CALLBACK HotkeyManager::hookProc(int code, WPARAM wParam, LPARAM lParam) {
+    if (code == HC_ACTION) {
+        const auto* key = reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam);
+        if (!(key->flags & LLKHF_INJECTED)) {
+            const bool down = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
+            if (key->vkCode == VK_RMENU) {
+                if (down && !altDown_) { altDown_ = true; altUsed_ = false; }
+                else if (!down && altDown_) {
+                    altDown_ = false;
+                    if (!altUsed_ && hookWindow_) PostMessageW(hookWindow_, WM_HOTKEY, ID_DICTATOR_HOTKEY, 0);
+                }
+            } else if (down && altDown_) altUsed_ = true;
+        }
+    }
+    return CallNextHookEx(nullptr, code, wParam, lParam);
 }
 
 bool HotkeyManager::registerF8(HWND window) {
@@ -16,7 +39,7 @@ bool HotkeyManager::registerCtrlAltSpace(HWND window) {
 
 bool HotkeyManager::registerCandidate(HWND window, const Candidate& candidate) {
     unregister(window);
-    if (RegisterHotKey(window, ID_DICTATOR_HOTKEY, candidate.modifiers, candidate.virtualKey) == 0) {
+    if (RegisterHotKey(window, ID_DICTATOR_HOTKEY, candidate.modifiers | MOD_NOREPEAT, candidate.virtualKey) == 0) {
         return false;
     }
 
@@ -27,6 +50,9 @@ bool HotkeyManager::registerCandidate(HWND window, const Candidate& candidate) {
 }
 
 void HotkeyManager::unregister(HWND window) {
+    if (hook_) { UnhookWindowsHookEx(hook_); hook_ = nullptr; }
+    hookWindow_ = nullptr;
+    altDown_ = altUsed_ = false;
     if (!registered_) {
         return;
     }

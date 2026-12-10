@@ -13,6 +13,11 @@ public:
     bool usedFallback() const { return usedFallback_; }
 
 private:
+    static LRESULT CALLBACK hookProc(int code, WPARAM wParam, LPARAM lParam);
+    static inline HWND hookWindow_ = nullptr;
+    static inline bool altDown_ = false;
+    static inline bool altUsed_ = false;
+    HHOOK hook_ = nullptr;
     struct Candidate {
         UINT modifiers;
         UINT virtualKey;

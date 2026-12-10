@@ -116,10 +116,10 @@ jobs:
       - name: Setup MSVC developer environment
         uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Configure Windows prototype
+      - name: Configure Windows app
         run: cmake -S apps/windows -B build/windows -G Ninja -DCMAKE_BUILD_TYPE=Release
 
-      - name: Build Windows prototype
+      - name: Build Windows app
         run: cmake --build build/windows
 
       - name: Verify Windows runtime dependencies
@@ -130,6 +130,15 @@ jobs:
           if ($deps -match "VCRUNTIME|MSVCP") {
             throw "Windows executable depends on Visual C++ runtime DLLs. The preview should launch on tester machines without extra runtime installs."
           }
+
+      - name: Test Windows audio lifecycle, insertion and responsive UI
+        run: ctest --test-dir build/windows --output-on-failure
+
+      - name: Download verified multilingual model using production downloader
+        run: build/windows/WindowsTests.exe --download build/windows/ggml-small-q5_1.bin
+
+      - name: Test real local transcription through external-editor paste
+        run: build/windows/WindowsTests.exe --asr build/windows/ggml-small-q5_1.bin whisper.cpp/samples/jfk.wav
 
       - name: Smoke test Windows executable launches
         shell: pwsh
@@ -154,5 +163,5 @@ jobs:
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Dictator-md-windows-prototype
+          name: Dictator-md-windows
           path: build/windows/Dictator-md.exe
