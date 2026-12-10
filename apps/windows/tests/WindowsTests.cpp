@@ -99,13 +99,26 @@ void insertion(const std::wstring& payload) {
     target.clipboardSequence = GetClipboardSequenceNumber(); target.password = true;
     check(!TextInjector().insertText(target,L"wrong",owner),"password fields blocked");
     target.password = false;
+    original.focus(); target = FocusTracker().captureCurrentTarget();
+    SendMessageW(GetDlgItem(original.window,1),WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"user edited this"));
+    check(!TextInjector().insertText(target,L"wrong",owner),"changed document is not overwritten");
+    check(text(GetDlgItem(original.window,1))==L"user edited this","changed document remains intact");
+    target.clipboardSequence=GetClipboardSequenceNumber();
     SendMessageW(original.window,WM_CLOSE,0,0); original.window = nullptr;
     check(!TextInjector().insertText(target,L"recover me",owner),"closed destination never retargeted");
     check(text(GetDlgItem(other.window,1)) == L"prefix ","closed-target recovery leaves other editor intact");
     DestroyWindow(owner);
 }
 void ui(const std::wstring& exe) {
-    Process app; app.start(L"\""+exe+L"\"",L"DictatorMDWindowsMainWindow",L"Dictator-md");
+    const auto directory=std::filesystem::temp_directory_path() / (L"Dictator-md-ui-test-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
+    std::filesystem::create_directories(directory / L"History");
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::error_code e; std::filesystem::remove_all(path,e); } } cleanup{directory};
+    SetEnvironmentVariableW(L"DICTATOR_TEST_DATA",directory.c_str());
+    const auto settings=directory / L"settings.ini";
+    WritePrivateProfileStringW(L"Settings",L"SaveHistory",L"1",settings.c_str());
+    const std::wstring saved=L"A saved test transcript. \u041d\u043e\u0432 \u043f\u0440\u043e\u0435\u043a\u0442.";
+    { std::ofstream history(directory / L"History/1000.txt",std::ios::binary); history << toUtf8(saved); }
+    Process app; app.start(L"\""+exe+L"\"",L"DictatorMDWindowsTestWindow",L"Dictator-md");
     for (auto size : {SIZE{900,680},SIZE{1400,900}}) {
         SetWindowPos(app.window,nullptr,40,40,size.cx,size.cy,SWP_NOZORDER);
         for (int page : {101,102,103}) {
@@ -136,6 +149,42 @@ void ui(const std::wstring& exe) {
     std::cout << "UI setup status: " << toUtf8(status) << std::endl;
     check(status.find(L"model") != std::wstring::npos,"record without model provides setup error, not crash");
     DWORD exit=0; GetExitCodeProcess(app.process.hProcess,&exit); check(exit==STILL_ACTIVE,"app stays responsive without model or hotkey");
+    SendMessageW(app.window,WM_COMMAND,143,0);
+    check(GetPrivateProfileIntW(L"Settings",L"Language",0,settings.c_str())==2,"Bulgarian selection persists");
+    SendMessageW(app.window,WM_COMMAND,40004,0);
+    check(text(GetDlgItem(app.window,136)).find(L"F8")!=std::wstring::npos,"settings shortcut is connected to active registration");
+    check(GetPrivateProfileIntW(L"Settings",L"Hotkey",0,settings.c_str())==40004,"shortcut preference persists");
+    SendMessageW(app.window,WM_COMMAND,40006,0);
+    check(GetPrivateProfileIntW(L"Settings",L"Hotkey",99,settings.c_str())==0,"clearing shortcut persists without fallback");
+    SendMessageW(app.window,WM_COMMAND,102,0);
+    SendMessageW(GetDlgItem(app.window,120),LB_SETCURSEL,0,0);
+    SendMessageW(app.window,WM_COMMAND,MAKEWPARAM(120,LBN_SELCHANGE),reinterpret_cast<LPARAM>(GetDlgItem(app.window,120)));
+    check(text(GetDlgItem(app.window,121))==saved,"saved Unicode history is readable");
+    SendMessageW(app.window,WM_COMMAND,122,0);
+    check(OpenClipboard(nullptr),"open copied-history clipboard");
+    auto memory=GetClipboardData(CF_UNICODETEXT); auto pointer=static_cast<const wchar_t*>(GlobalLock(memory));
+    const bool copied=pointer && saved==pointer;
+    if (pointer) GlobalUnlock(memory); CloseClipboard();
+    check(copied,"History copy actually places full Unicode transcript on clipboard");
+    SendMessageW(app.window,WM_COMMAND,103,0);
+    check(RegisterHotKey(nullptr,9002,MOD_NOREPEAT,VK_F8),"reserve conflicting shortcut for test");
+    SendMessageW(app.window,WM_COMMAND,40004,0);
+    check(text(GetDlgItem(app.window,111)).find(L"unavailable")!=std::wstring::npos,"shortcut conflict is nonfatal and visible");
+    UnregisterHotKey(nullptr,9002);
+    PostMessageW(app.window,WM_COMMAND,131,0);
+    HWND dialog=nullptr;
+    for (int attempt=0;attempt<50 && !dialog;++attempt) { pump(50); dialog=FindWindowW(L"#32770",L"Download a local model"); }
+    check(dialog!=nullptr,"model selection dialog opens from Settings");
+    SendMessageW(dialog,WM_COMMAND,IDCANCEL,0); pump();
+    check(!std::filesystem::exists(directory / L"Models/ggml-small-q5_1.bin"),"cancelled model dialog downloads nothing");
+    SendMessageW(app.window,WM_COMMAND,102,0);
+    PostMessageW(app.window,WM_COMMAND,123,0); dialog=nullptr;
+    for (int attempt=0;attempt<50 && !dialog;++attempt) { pump(50); dialog=FindWindowW(L"#32770",L"Clear history"); }
+    check(dialog!=nullptr,"history deletion asks for confirmation");
+    SendMessageW(dialog,WM_COMMAND,IDYES,0); pump();
+    check(SendMessageW(GetDlgItem(app.window,120),LB_GETCOUNT,0,0)==0 && !std::filesystem::exists(directory / L"History"),"clear history removes only disposable test history");
+    SendMessageW(app.window,WM_CLOSE,0,0); app.window=nullptr;
+    check(WaitForSingleObject(app.process.hProcess,5000)==WAIT_OBJECT_0,"app closes cleanly");
 }
 }
 
@@ -151,10 +200,19 @@ int wmain(int argc,wchar_t** argv) {
         } else if (argc>=4 && std::wstring(argv[1])==L"--bulgarian") {
             auto audio = wav(argv[3]); DictationPipeline pipeline;
             std::atomic<bool> cancel{false}; std::atomic<int> progress{0};
+            if (argc>4) {
+                auto before=pipeline.transcribe(wav(argv[4]),argv[2],"en",cancel,progress);
+                check(before.error.empty() && before.text.find(L"country")!=std::wstring::npos,"English before Bulgarian on same model");
+            }
             auto result = pipeline.transcribe(audio,argv[2],"bg",cancel,progress);
             std::cout << "Bulgarian transcript: " << toUtf8(result.text) << std::endl;
             check(result.error.empty() && result.text.find(L"\u043f\u0440\u043e\u0435\u043a\u0442") != std::wstring::npos,"Bulgarian speech remains Bulgarian and recognizes project");
             insertion(result.text);
+            if (argc>4) {
+                auto after=pipeline.transcribe(wav(argv[4]),argv[2],"en",cancel,progress);
+                check(after.error.empty() && after.text.find(L"country")!=std::wstring::npos,"English remains English after Bulgarian");
+                insertion(after.text);
+            }
         } else if (argc>=4 && std::wstring(argv[1])==L"--asr") {
             auto audio = wav(argv[3]); DictationPipeline pipeline;
             std::atomic<bool> cancel{false}; std::atomic<int> progress{0};

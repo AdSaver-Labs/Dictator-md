@@ -6,7 +6,7 @@ Native Windows 10/11 x64 app with microphone recording, offline whisper.cpp tran
 
 1. Download `Dictator-md-windows-preview.zip` from [GitHub Releases](https://github.com/AdSaver-Labs/Dictator-md/releases/latest).
 2. Extract **all** files to a permanent folder, then open `Dictator-md.exe`. Do not run it inside the zip. Close an older copy first.
-3. In **Settings**, select **Download model (190 MB)**. This downloads the multilingual Whisper small Q5_1 model from Hugging Face and checks its SHA-256 before use. Alternatively, choose an existing whisper.cpp GGML `.bin` model. `.en` models cannot transcribe Bulgarian.
+3. In **Settings**, select **Download a model**. Choose **Small (190 MB)** for speed or **Medium (539 MB)** for higher accuracy, especially Bulgarian. Both are multilingual, downloaded from Hugging Face and SHA-256 verified before use. Alternatively, choose an existing whisper.cpp GGML `.bin` model. `.en` models cannot transcribe Bulgarian.
 4. In Windows **Settings > Privacy & security > Microphone**, enable microphone access and **Let desktop apps access your microphone**. Choose your default input in **System > Sound > Input**.
 5. Choose **F8**, **Right Alt**, or **Ctrl + Alt + Space** in Dictator-md Settings. No shortcut is required to launch the app. A conflict is reported without closing it or silently choosing a different key.
 6. Click a text field in another app. Press the shortcut once, speak, then press again. The recording indicator changes to transcription progress. Right Alt is activated by a standalone tap/release, not an AltGr typing combination.
@@ -53,6 +53,8 @@ Visual Studio generator is also supported; use `--config Release`, `ctest -C Rel
 CMake uses the existing pinned whisper.cpp submodule and a SHA-256-pinned miniaudio header. The C++ runtime is static; bundled recognition DLLs select a compatible optimized CPU backend at runtime. Keep those DLLs beside the executable. Do not change macOS code, bundle identity or signing for Windows development.
 
 The CI test runner exercises repeated audio callback start/stop using miniaudio's null device, real Whisper transcription, external-process paste readback, changed-focus/closed-target/new-clipboard safety, and visible UI layout. A null device is **not a physical microphone test**. See [the hardware acceptance checklist](../../docs/WINDOWS_MANUAL_TESTING.md).
+
+UI tests compile the same interface/controller with a separate test window identity and disposable profile. They never open the installed production app's preferences or history. Test executables and fixtures are not included in the release zip.
 
 ## Remaining Parity Gaps
 

@@ -103,7 +103,7 @@ jobs:
           How to run:
           1. Close any older copy. Extract ALL files from this zip to a permanent folder.
           2. Double-click Dictator-md.exe.
-          3. In Settings, download the verified multilingual model (190 MB), or choose a local whisper.cpp .bin model.
+          3. In Settings, download Small (190 MB, faster) or Medium (539 MB, higher accuracy/Bulgarian), or choose a local whisper.cpp .bin model.
           4. Allow desktop microphone access in Windows Settings and select your default input device in Sound.
           5. Choose a shortcut in the app: Right Alt, F8, or Ctrl+Alt+Space.
           6. Click your text field. Press the shortcut once to record and again to transcribe.

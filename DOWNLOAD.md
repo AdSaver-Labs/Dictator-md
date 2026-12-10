@@ -40,7 +40,7 @@ Windows 10/11 x64 now has real microphone recording and offline transcription. T
 
 The Windows preview opens a normal app window first. If you do not see it, check the taskbar and the Windows tray overflow menu near the clock.
 
-5. In **Settings**, click **Download model (190 MB)** and wait for verification, or select an existing multilingual whisper.cpp `.bin` model.
+5. In **Settings**, click **Download a model**: Small (190 MB) favors speed; Medium (539 MB) favors accuracy, especially Bulgarian. Wait for verification, or select an existing multilingual whisper.cpp `.bin` model.
 6. Allow desktop microphone access in Windows Settings and select the correct default input under Sound.
 7. Choose **Right Alt**, **F8**, or **Ctrl + Alt + Space** in the app. This is optional until you want global dictation.
 8. Click the intended text field, press the shortcut once, speak, then press it again. The transcript is also available in Dictation and History if automatic paste fails.

@@ -141,10 +141,11 @@ jobs:
       - name: Verify Windows runtime dependencies
         shell: pwsh
         run: |
-          $deps = & dumpbin /dependents build/windows/Dictator-md.exe
-          $deps | Out-String | Write-Host
-          if ($deps -match "VCRUNTIME|MSVCP") {
-            throw "Windows executable depends on Visual C++ runtime DLLs. The preview should launch on tester machines without extra runtime installs."
+          foreach ($binary in Get-ChildItem build/windows -File | Where-Object { $_.Extension -in '.exe','.dll' }) {
+            $deps = & dumpbin /dependents $binary.FullName
+            if ($deps -match "VCRUNTIME|MSVCP") {
+              throw "$($binary.Name) depends on Visual C++ runtime DLLs. The app should launch without extra runtime installs."
+            }
           }
 
       - name: Test Windows audio lifecycle, insertion and responsive UI
@@ -174,7 +175,7 @@ jobs:
         run: |
           build/windows/WindowsTests.exe --download-medium build/windows/ggml-medium-q5_0.bin
           if ($LASTEXITCODE -ne 0) { throw 'Medium model integrity test failed' }
-          build/windows/WindowsTests.exe --bulgarian build/windows/ggml-medium-q5_0.bin build/windows/fixtures/bg.wav
+          build/windows/WindowsTests.exe --bulgarian build/windows/ggml-medium-q5_0.bin build/windows/fixtures/bg.wav whisper.cpp/samples/jfk.wav
           if ($LASTEXITCODE -ne 0) { throw 'Bulgarian recognition/delivery failed' }
 
       - name: Smoke test Windows executable launches

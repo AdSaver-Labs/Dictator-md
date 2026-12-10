@@ -2,6 +2,14 @@
 
 #include <windows.h>
 
+#ifdef DICTATOR_TESTING
+constexpr wchar_t DICTATOR_WINDOW_CLASS[] = L"DictatorMDWindowsTestWindow";
+constexpr wchar_t DICTATOR_MUTEX[] = L"Local\\Dictator-md-Windows-Test-Instance";
+#else
+constexpr wchar_t DICTATOR_WINDOW_CLASS[] = L"DictatorMDWindowsMainWindow";
+constexpr wchar_t DICTATOR_MUTEX[] = L"Local\\Dictator-md-Windows-Instance";
+#endif
+
 constexpr UINT WM_DICTATOR_TRAY = WM_APP + 1;
 
 constexpr int ID_DICTATOR_HOTKEY = 1001;

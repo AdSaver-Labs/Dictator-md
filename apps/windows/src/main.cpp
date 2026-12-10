@@ -1,13 +1,14 @@
 #include "App.h"
+#include "WindowsIds.h"
 
 #include <windows.h>
 #include <commctrl.h>
 #include <exception>
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
-    HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\Dictator-md-Windows-Instance");
+    HANDLE mutex = CreateMutexW(nullptr, TRUE, DICTATOR_MUTEX);
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
-        if (HWND window = FindWindowW(L"DictatorMDWindowsMainWindow",nullptr)) {
+        if (HWND window = FindWindowW(DICTATOR_WINDOW_CLASS,nullptr)) {
             ShowWindow(window,SW_RESTORE); SetForegroundWindow(window);
         }
         if (mutex) CloseHandle(mutex);

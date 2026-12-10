@@ -45,6 +45,11 @@ int App::run(HINSTANCE instance, int showCommand) {
     if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) return 1;
     dataDir_ = std::filesystem::path(local) / L"Dictator-md";
     CoTaskMemFree(local);
+#ifdef DICTATOR_TESTING
+    wchar_t testDirectory[32768]{};
+    if (!GetEnvironmentVariableW(L"DICTATOR_TEST_DATA",testDirectory,32768)) return 1;
+    dataDir_ = testDirectory;
+#endif
     std::filesystem::create_directories(dataDir_ / L"Models");
     settingsPath_ = dataDir_ / L"settings.ini";
     wchar_t model[32768]{};
@@ -65,7 +70,7 @@ int App::run(HINSTANCE instance, int showCommand) {
     smallFont_ = uiFont(-px(14),FW_NORMAL);
     icon_ = static_cast<HICON>(LoadImageW(instance,MAKEINTRESOURCEW(1),IMAGE_ICON,256,256,LR_SHARED));
     WNDCLASSW cls{};
-    cls.lpfnWndProc = WindowProc; cls.hInstance = instance; cls.lpszClassName = L"DictatorMDWindowsMainWindow";
+    cls.lpfnWndProc = WindowProc; cls.hInstance = instance; cls.lpszClassName = DICTATOR_WINDOW_CLASS;
     cls.hCursor = LoadCursorW(nullptr, IDC_ARROW); cls.hbrBackground = background_; cls.hIcon = icon_;
     RegisterClassW(&cls);
     RECT work{}; SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
