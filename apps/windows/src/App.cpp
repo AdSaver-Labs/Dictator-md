@@ -332,16 +332,7 @@ void App::updatePeriod() {
 void App::paintDashboard(HDC dc) {
     RECT client{}; GetClientRect(window_,&client);
     int x=px(248), width=client.right-x-px(28), gap=px(12);
-    auto path=dataDir_/L"activity.ini";
-    time_t now=time(nullptr); tm day{}; localtime_s(&day,&now); int today=(day.tm_wday+6)%7;
-    day.tm_hour=12; day.tm_mday-=today; day.tm_isdst=-1; mktime(&day);
-    int counts[7]{},week=0,captures=0,seconds=0,peak=1;
-    for(int i=0;i<7;i++) {
-        auto key=dayKey(day); counts[i]=GetPrivateProfileIntW(key.c_str(),L"Words",0,path.c_str());
-        week+=counts[i]; peak=std::max(peak,counts[i]);
-        captures+=GetPrivateProfileIntW(key.c_str(),L"Captures",0,path.c_str()); seconds+=GetPrivateProfileIntW(key.c_str(),L"Seconds",0,path.c_str());
-        day.tm_mday++; day.tm_isdst=-1; mktime(&day);
-    }
+    // Paint from the same period snapshot used by History.
     auto label=[&](RECT r,const std::wstring& s,HFONT font,COLORREF color){
         SelectObject(dc,font); SetBkMode(dc,TRANSPARENT); SetTextColor(dc,color); DrawTextW(dc,s.c_str(),-1,&r,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS);
     };
@@ -353,6 +344,20 @@ void App::paintDashboard(HDC dc) {
     RECT chart{x,px(288),client.right-px(28),client.bottom-px(28)}; FillRect(dc,&chart,surface_);
     InflateRect(&chart,-px(16),-px(16)); label(chart,L"Activity",font_,INK);
     const wchar_t* days[]={L"Mon",L"Tue",L"Wed",L"Thu",L"Fri",L"Sat",L"Sun"};
+    if(period_==3 && !buckets_.empty()){
+        time_t now=time(nullptr); tm first{}; localtime_s(&first,&now); first.tm_mday=1; first.tm_isdst=-1; mktime(&first);
+        int start=(first.tm_wday+6)%7, top=chart.top+px(45), rows=(start+int(buckets_.size())+6)/7;
+        int cw=(chart.right-chart.left)/7, ch=(chart.bottom-top)/rows;
+        for(int i=0;i<7;i++){RECT r{chart.left+i*cw,top-px(21),chart.left+(i+1)*cw,top};label(r,days[i],smallFont_,MUTED);}
+        for(int i=0;i<int(buckets_.size());++i){
+            int slot=start+i,x0=chart.left+(slot%7)*cw,y0=top+(slot/7)*ch;
+            RECT r{x0,y0,x0+cw-2,y0+ch-2};FillRect(dc,&r,background_);
+            r.left+=px(3); label(r,std::to_wstring(i+1),smallFont_,MUTED);
+            if(ch>=px(32)) r.top+=px(15); else r.left+=px(23);
+            label(r,std::to_wstring(buckets_[i].second),smallFont_,YELLOW);
+        }
+        return;
+    }
     HBRUSH yellow=CreateSolidBrush(YELLOW);
     long long maximum=1; for(const auto& b:buckets_) maximum=std::max(maximum,b.second);
     if(buckets_.empty()){RECT empty=chart;empty.top+=px(46); label(empty,L"No activity yet",smallFont_,MUTED);}
