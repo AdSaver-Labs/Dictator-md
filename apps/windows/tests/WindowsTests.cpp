@@ -78,11 +78,12 @@ struct Process {
         check(window != nullptr,"visible external window");
     }
     void focus() {
-        const DWORD active=GetWindowThreadProcessId(GetForegroundWindow(),nullptr);
-        const DWORD own=GetCurrentThreadId();
-        const bool joined=active && active!=own && AttachThreadInput(own,active,TRUE);
-        AllowSetForegroundWindow(process.dwProcessId); SetForegroundWindow(window);
-        if (joined) AttachThreadInput(own,active,FALSE);
+        ShowWindow(window,SW_RESTORE);
+        SetWindowPos(window,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+        POINT point{30,30}; ClientToScreen(window,&point); SetCursorPos(point.x,point.y);
+        INPUT click[2]{}; click[0].type=click[1].type=INPUT_MOUSE;
+        click[0].mi.dwFlags=MOUSEEVENTF_LEFTDOWN; click[1].mi.dwFlags=MOUSEEVENTF_LEFTUP;
+        check(SendInput(2,click,sizeof(INPUT))==2,"click the disposable editor"); pump();
         SendMessageW(window,WM_APP+5,0,0); pump();
         GUITHREADINFO info{sizeof(info)};
         check(GetForegroundWindow()==window && GetGUIThreadInfo(GetWindowThreadProcessId(window,nullptr),&info) &&
