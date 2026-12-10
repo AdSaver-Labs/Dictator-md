@@ -77,7 +77,17 @@ struct Process {
         for (int i=0;i<100 && !window;++i) { pump(50); window = FindWindowW(className,title); }
         check(window != nullptr,"visible external window");
     }
-    void focus() { AllowSetForegroundWindow(process.dwProcessId); SetForegroundWindow(window); SendMessageW(window,WM_APP+5,0,0); pump(); }
+    void focus() {
+        const DWORD active=GetWindowThreadProcessId(GetForegroundWindow(),nullptr);
+        const DWORD own=GetCurrentThreadId();
+        const bool joined=active && active!=own && AttachThreadInput(own,active,TRUE);
+        AllowSetForegroundWindow(process.dwProcessId); SetForegroundWindow(window);
+        if (joined) AttachThreadInput(own,active,FALSE);
+        SendMessageW(window,WM_APP+5,0,0); pump();
+        GUITHREADINFO info{sizeof(info)};
+        check(GetForegroundWindow()==window && GetGUIThreadInfo(GetWindowThreadProcessId(window,nullptr),&info) &&
+              info.hwndFocus==GetDlgItem(window,1),"test starts with the intended editor focused");
+    }
 };
 void unsupportedPatterns() {
     wchar_t exe[32768]{}; GetModuleFileNameW(nullptr,exe,32768);

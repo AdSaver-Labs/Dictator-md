@@ -57,7 +57,7 @@ inline Microsoft::WRL::ComPtr<IUIAutomation> createAutomation() {
     Microsoft::WRL::ComPtr<IUIAutomation> automation;
     CoCreateInstance(CLSID_CUIAutomation8,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&automation));
     Microsoft::WRL::ComPtr<IUIAutomation2> timeouts;
-    if (automation && SUCCEEDED(automation.As(&timeouts))) {
+    if (automation && SUCCEEDED(automation.As(&timeouts)) && timeouts) {
         timeouts->put_ConnectionTimeout(1500);
         timeouts->put_TransactionTimeout(1500);
     }
