@@ -169,7 +169,7 @@ void App::refresh() {
     EnableWindow(control(CANCEL),!idle);
     EnableWindow(control(RETRY),idle && !audio_.empty());
     EnableWindow(control(LANGUAGE),idle);
-    for (int id : {DOWNLOAD,BROWSE,IDM_DICTATOR_SET_RIGHT_ALT,IDM_DICTATOR_SET_F8,IDM_DICTATOR_SET_CTRL_ALT_SPACE,IDM_DICTATOR_CLEAR_HOTKEY})
+    for (int id : std::initializer_list<int>{DOWNLOAD,BROWSE,IDM_DICTATOR_SET_RIGHT_ALT,IDM_DICTATOR_SET_F8,IDM_DICTATOR_SET_CTRL_ALT_SPACE,IDM_DICTATOR_CLEAR_HOTKEY})
         EnableWindow(control(id),idle);
     SetWindowTextW(control(HISTORY_SAVE),saveHistory_ ? L"Save history on this device: On" : L"Save history on this device: Off");
     const std::wstring model = model_.empty() ? L"Local model\r\nNot downloaded" : L"Local model\r\n" + std::filesystem::path(model_).filename().wstring();

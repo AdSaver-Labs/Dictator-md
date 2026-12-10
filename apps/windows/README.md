@@ -1,120 +1,59 @@
 # Dictator-md for Windows
 
-This is the native Windows preview scaffold. The macOS app remains the working reference product while Windows catches up.
+Native Windows 10/11 x64 app with microphone recording, offline whisper.cpp transcription, English/Bulgarian/Auto language selection, captured-target paste, transcript recovery, and a dark/yellow interface. No subscription or API key. This is the first functional Windows dictation release, not complete macOS feature parity.
 
-The Windows shell is intentionally native because these parts need system-level behavior:
+## Install Without Building
 
-- global hotkey
-- active window tracking
-- microphone capture
-- text insertion into the focused app
-- tray status/menu
+1. Download `Dictator-md-windows-preview.zip` from [GitHub Releases](https://github.com/AdSaver-Labs/Dictator-md/releases/latest).
+2. Extract **all** files to a permanent folder, then open `Dictator-md.exe`. Do not run it inside the zip. Close an older copy first.
+3. In **Settings**, select **Download model (190 MB)**. This downloads the multilingual Whisper small Q5_1 model from Hugging Face and checks its SHA-256 before use. Alternatively, choose an existing whisper.cpp GGML `.bin` model. `.en` models cannot transcribe Bulgarian.
+4. In Windows **Settings > Privacy & security > Microphone**, enable microphone access and **Let desktop apps access your microphone**. Choose your default input in **System > Sound > Input**.
+5. Choose **F8**, **Right Alt**, or **Ctrl + Alt + Space** in Dictator-md Settings. No shortcut is required to launch the app. A conflict is reported without closing it or silently choosing a different key.
+6. Click a text field in another app. Press the shortcut once, speak, then press again. The recording indicator changes to transcription progress. Right Alt is activated by a standalone tap/release, not an AltGr typing combination.
 
-## Current Status
+The **Start recording** button can also create a transcript inside Dictator-md without a global shortcut. **Copy transcript** and **History** provide recovery if an editor cannot accept an automatic paste.
 
-**Windows preview only. This is not a finished Windows dictation app yet.**
+The binary is not yet Authenticode-signed. Download only from the repository's release and compare the SHA-256 with the accompanying checksum. Do not disable Defender/SmartScreen globally. An organizational policy may require administrator approval for unsigned software.
 
-Implemented:
+## Controls and Data
 
-- visible Win32 app window
-- tray icon
-- global hotkey registration
-- foreground-window capture
-- clipboard + `SendInput` paste insertion
-- dictation pipeline placeholder
-- static MSVC runtime packaging so testers do not need Visual Studio installed
+- **Dictation:** language, start/stop, cancel, input level, progress, transcript, copy, retry after recognition failure.
+- **History:** session transcripts, selection and copy, delete. Disk history is **off by default**; enable it explicitly in Settings. Existing saved history is retained when saving is switched off, and can be deleted with Clear history.
+- **Settings:** model download/selection, shortcut, local-history setting, microphone privacy shortcut, link to latest release.
+- **Tray:** open the app, select a shortcut, start/stop recording, quit.
+- **Indicator:** nonactivating recording/progress window; click while recording to stop.
 
-Not implemented yet:
+Models and preferences: `%LOCALAPPDATA%\Dictator-md`. Opt-in transcripts: `History` within that folder. Audio is held in RAM only; failed transcription audio can be retried during the session. A recording is limited to ten minutes, then transcribed automatically. No audio or transcript is uploaded. Only the explicit model-download action and the release-page link require internet.
 
-- WASAPI recording
-- whisper.cpp inference
-- model manager
-- settings UI
-- history/vocabulary UI
-- installer
+The first transcription loads the model and will take longer. Subsequent dictations reuse it. CPU speed and model size determine latency. Select a larger multilingual model for better difficult-word recognition if your hardware permits it.
 
-## Download On Windows
+## Delivery Safety
 
-Go to the latest GitHub Release:
+The destination is captured **when recording begins**, not after recognition. Windows UI Automation restores the original field when the app exposes it. Native edit controls also preserve the original selection, provided their text has not changed. The app verifies the foreground window, process and focused field before sending Ctrl+V.
 
-https://github.com/AdSaver-Labs/Dictator-md/releases/latest
+If the field closed, focus cannot be safely restored, the target is elevated/protected, or the user copied something newer, the app does not paste into another field. The transcript remains in the UI/session history. The transcript replaces the clipboard for normal automatic delivery; a newer manual copy is not overwritten. A submitted shortcut is not a universal proof that every third-party editor accepted it.
 
-Download:
+Password fields are excluded. Running Dictator-md as administrator to bypass another app's restrictions is not recommended.
 
-```text
-Dictator-md-windows-preview.zip
-```
+## Build and Test
 
-Extract the zip and run:
-
-```powershell
-.\Dictator-md.exe
-```
-
-The Windows preview currently validates the native app window, tray app, manual hotkey registration, focused-window tracking, and text insertion path. It does **not** yet perform real voice transcription.
-
-The app opens a visible window first. If the window is hidden, check the Windows taskbar and tray overflow menu near the clock.
-
-## Build On Windows From Source
-
-Requirements:
-
-- Windows 10/11
-- Git for Windows
-- Visual Studio 2022 with **Desktop development with C++**
-- CMake 3.24+
-
-Clone:
+Install Git, CMake 3.24+, and Visual Studio with **Desktop development with C++**. Use Developer PowerShell:
 
 ```powershell
 git clone --recurse-submodules https://github.com/AdSaver-Labs/Dictator-md.git
 cd Dictator-md
+cmake -S apps/windows -B build/windows -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/windows
+ctest --test-dir build/windows --output-on-failure
+.\build\windows\Dictator-md.exe
 ```
 
-Build:
+Visual Studio generator is also supported; use `--config Release`, `ctest -C Release`, and executables under `build/windows/Release/`.
 
-```powershell
-cmake -S apps/windows -B build/windows -G "Visual Studio 17 2022" -A x64
-cmake --build build/windows --config Release
-```
+CMake uses the existing pinned whisper.cpp submodule and a SHA-256-pinned miniaudio header. The executable statically links the C++ runtime and recognition libraries. Do not change macOS code, bundle identity or signing for Windows development.
 
-Run:
+The CI test runner exercises repeated audio callback start/stop using miniaudio's null device, real Whisper transcription, external-process paste readback, changed-focus/closed-target/new-clipboard safety, and visible UI layout. A null device is **not a physical microphone test**. See [the hardware acceptance checklist](../../docs/WINDOWS_MANUAL_TESTING.md).
 
-```powershell
-.\build\windows\Release\Dictator-md.exe
-```
+## Remaining Parity Gaps
 
-## Preview Behavior
-
-The app does not register a hotkey during launch. Open the app first, then choose **Use Right Alt hotkey**, **Use F8 hotkey**, or **Use Ctrl+Alt+Space hotkey** from the visible window or tray menu. If Windows refuses one option, pick another. Until audio and Whisper are wired, the hotkey inserts a placeholder sentence into the current focused application:
-
-```text
-Dictator-md Windows insertion test.
-```
-
-The goal is to validate the Windows-specific control surface first: hotkey, target capture, tray behavior, and insertion.
-
-For a full friend/tester checklist, see [`../../docs/WINDOWS_MANUAL_TESTING.md`](../../docs/WINDOWS_MANUAL_TESTING.md).
-
-## Known Limitations
-
-- The app does not record from the microphone yet.
-- The app does not transcribe speech yet.
-- The app uses clipboard-based paste insertion and may overwrite clipboard content.
-- There is no installer yet; download the release zip and run the executable.
-
-## Useful Feedback
-
-Please report:
-
-- Windows version
-- CPU architecture
-- Visual Studio version
-- CMake version
-- build success/failure
-- whether tray icon appears
-- whether the registered hotkey inserts placeholder text into Notepad
-- whether insertion works in browser text fields
-- whether insertion works in Cursor/VS Code
-- whether clipboard content is overwritten
-- any exact errors/screenshots
+Windows does not yet include the Mac analytics dashboard, personal vocabulary/learning, advanced bilingual review policy, custom key recorder, push-to-talk mode, installer, signed distribution or one-click automatic updater. The release button opens GitHub; it does not install updates. These are separate from the real recording/transcription path provided here.

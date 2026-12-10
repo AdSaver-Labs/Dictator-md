@@ -106,6 +106,19 @@ void ui(const std::wstring& exe) {
         SetWindowPos(app.window,nullptr,40,40,size.cx,size.cy,SWP_NOZORDER);
         for (int page : {101,102,103}) {
             SendMessageW(app.window,WM_COMMAND,page,0); pump();
+            RECT outer{}; GetWindowRect(app.window,&outer);
+            const int w=outer.right-outer.left,h=outer.bottom-outer.top;
+            HDC dc=GetDC(app.window), memory=CreateCompatibleDC(dc);
+            BITMAPINFO bitmap{}; bitmap.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+            bitmap.bmiHeader.biWidth=w; bitmap.bmiHeader.biHeight=-h;
+            bitmap.bmiHeader.biPlanes=1; bitmap.bmiHeader.biBitCount=32; bitmap.bmiHeader.biCompression=BI_RGB;
+            void* pixels=nullptr; HBITMAP image=CreateDIBSection(dc,&bitmap,DIB_RGB_COLORS,&pixels,nullptr,0);
+            HGDIOBJ previous=SelectObject(memory,image);
+            PrintWindow(app.window,memory,2);
+            BITMAPFILEHEADER header{}; header.bfType=0x4D42; header.bfOffBits=sizeof(header)+sizeof(BITMAPINFOHEADER); header.bfSize=header.bfOffBits+w*h*4;
+            std::ofstream capture("ui-"+std::to_string(size.cx)+"-"+std::to_string(page)+".bmp",std::ios::binary);
+            capture.write(reinterpret_cast<char*>(&header),sizeof(header)); capture.write(reinterpret_cast<char*>(&bitmap.bmiHeader),sizeof(BITMAPINFOHEADER)); capture.write(static_cast<char*>(pixels),w*h*4);
+            SelectObject(memory,previous); DeleteObject(image); DeleteDC(memory); ReleaseDC(app.window,dc);
             RECT client{}; GetClientRect(app.window,&client);
             for (HWND child=GetWindow(app.window,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT)) {
                 if (!IsWindowVisible(child)) continue;
@@ -148,6 +161,14 @@ int wmain(int argc,wchar_t** argv) {
             check(!pipeline.transcribe({},L"missing","en",cancel,progress).error.empty(),"empty audio rejected");
             check(!pipeline.transcribe(std::vector<float>(16000),L"missing","bg",cancel,progress).error.empty(),"silence rejected before recognition");
             check(!pipeline.transcribe(std::vector<float>(16000,0.1f),L"missing","en",cancel,progress).error.empty(),"missing model recoverable error");
+            HWND shortcuts=CreateWindowExW(0,L"STATIC",L"Shortcut test",0,0,0,1,1,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+            HotkeyManager hotkeys;
+            check(hotkeys.registerRightAlt(shortcuts),"Right Alt hook installs without RegisterHotKey modifier failure");
+            hotkeys.unregister(shortcuts);
+            check(hotkeys.registerF8(shortcuts),"F8 can be selected after launch");
+            hotkeys.unregister(shortcuts);
+            check(hotkeys.registerCtrlAltSpace(shortcuts),"Ctrl Alt Space can replace shortcut");
+            hotkeys.unregister(shortcuts); DestroyWindow(shortcuts);
             insertion(L"English and \u0411\u044a\u043b\u0433\u0430\u0440\u0438\u044f");
         }
     } catch (const std::exception& e) { std::cerr << "FAIL " << e.what() << std::endl; status=1; }

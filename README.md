@@ -41,16 +41,16 @@ Use `Dictator-md.dmg` for macOS and `Dictator-md-windows-preview.zip` for the cu
 
 ## Windows Status
 
-**Windows support is currently a developer prototype, not a finished dictation app.**
+**Windows now has native microphone recording and offline Whisper transcription.**
 
-The working product today is the macOS app. The Windows scaffold exists so contributors/testers can validate native Windows pieces such as the visible app window, tray app, global hotkey, active-window detection, and text insertion. It does **not yet** record microphone audio or run Whisper transcription on Windows. Pressing the manually selected prototype hotkey currently inserts a placeholder sentence.
+The Windows app opens a dark/yellow Dictation, History and Settings interface before requiring any shortcut setup. Download a verified multilingual model, choose English/Bulgarian/Auto, select a shortcut, then press once to record and again to transcribe. It attempts to restore the original text field and preserves the transcript for recovery when delivery cannot be safely completed. This is the first functional Windows release, not complete Mac feature parity.
 
-For Windows prototype build and manual testing steps, see:
+For Windows installation, build and acceptance tests, see:
 
 - [`apps/windows/README.md`](apps/windows/README.md)
 - [`docs/WINDOWS_MANUAL_TESTING.md`](docs/WINDOWS_MANUAL_TESTING.md)
 
-Do not send normal end users to the Windows build yet. It is for technical feedback and porting work only.
+Download `Dictator-md-windows-preview.zip`, extract it, and run `Dictator-md.exe`. No compiler or agent is required. Models and optional history stay local. Mac analytics, vocabulary learning and automatic updating are not yet ported; the Windows release-page button opens GitHub for a manual update.
 
 ## Mobile Status
 

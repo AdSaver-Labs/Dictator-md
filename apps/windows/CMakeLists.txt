@@ -83,7 +83,7 @@ endif()
 
 enable_testing()
 add_executable(WindowsTests tests/WindowsTests.cpp)
-target_link_libraries(WindowsTests PRIVATE dictator_windows_core)
+target_link_libraries(WindowsTests PRIVATE dictator_windows_core gdi32)
 set_target_properties(WindowsTests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 add_test(NAME WindowsCore COMMAND WindowsTests)
 add_test(NAME WindowsUI COMMAND WindowsTests --ui "$<TARGET_FILE:DictatorMDWindows>")

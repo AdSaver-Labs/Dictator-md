@@ -134,6 +134,14 @@ jobs:
       - name: Test Windows audio lifecycle, insertion and responsive UI
         run: ctest --test-dir build/windows --output-on-failure
 
+      - name: Upload Windows UI verification captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-ui-verification
+          path: build/windows/ui-*.bmp
+          retention-days: 7
+
       - name: Download verified multilingual model using production downloader
         run: build/windows/WindowsTests.exe --download build/windows/ggml-small-q5_1.bin
 

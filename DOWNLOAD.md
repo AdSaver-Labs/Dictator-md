@@ -30,7 +30,7 @@ After launch, grant:
 
 ## Windows
 
-The Windows app is currently a preview, not the full dictation product yet.
+Windows 10/11 x64 now has real microphone recording and offline transcription. The zip keeps its existing `windows-preview` name for download compatibility; this is not full Mac feature parity.
 
 1. Open the latest release:
    https://github.com/AdSaver-Labs/Dictator-md/releases/latest
@@ -40,23 +40,14 @@ The Windows app is currently a preview, not the full dictation product yet.
 
 The Windows preview opens a normal app window first. If you do not see it, check the taskbar and the Windows tray overflow menu near the clock.
 
-Current Windows preview behavior:
+5. In **Settings**, click **Download model (190 MB)** and wait for verification, or select an existing multilingual whisper.cpp `.bin` model.
+6. Allow desktop microphone access in Windows Settings and select the correct default input under Sound.
+7. Choose **Right Alt**, **F8**, or **Ctrl + Alt + Space** in the app. This is optional until you want global dictation.
+8. Click the intended text field, press the shortcut once, speak, then press it again. The transcript is also available in Dictation and History if automatic paste fails.
 
-- Tray app launches.
-- A visible app window opens on launch.
-- No hotkey is registered during launch.
-- The app window and tray menu let you manually choose Right Alt, F8, or Ctrl+Alt+Space after the app is already running.
-- Focused-window tracking is wired.
-- Text insertion path is wired.
-- It inserts a placeholder test sentence.
-- The tray menu has **Show status** and **Test insert** actions.
+No subscription, API key, developer tools or agent is required. Disk history is opt-in. The app is currently unsigned: use only the official release, verify its checksum, and do not disable your security software globally.
 
-Not implemented yet on Windows:
-
-- Microphone capture.
-- Local Whisper transcription.
-- Settings/history/vocabulary UI.
-- Installer.
+See [Windows setup and limitations](apps/windows/README.md). Windows currently uses toggle recording and manual release downloads; Mac analytics, vocabulary learning and the automatic updater are not yet ported.
 
 ## Build From Source
 
