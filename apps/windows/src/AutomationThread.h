@@ -22,6 +22,11 @@ public:
         auto result = task->get_future();
         { std::lock_guard lock(mutex_); tasks_.push([task] { (*task)(); }); }
         condition_.notify_one();
+        // Service nonqueued cross-thread Windows messages (activation/clipboard),
+        // but do not reenter queued button/hotkey commands during a delivery.
+        while (result.wait_for(std::chrono::milliseconds(10)) != std::future_status::ready) {
+            MSG message{}; PeekMessageW(&message,nullptr,WM_NULL,WM_NULL,PM_NOREMOVE);
+        }
         return result.get();
     }
 private:
