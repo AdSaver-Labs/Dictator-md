@@ -49,7 +49,7 @@ private:
     std::vector<Control> controls_;
     std::vector<std::wstring> history_;
     std::filesystem::path dataDir_, settingsPath_;
-    std::wstring model_, latestText_;
+    std::wstring model_, latestText_, vocabulary_;
     std::vector<float> audio_;
     std::string language_ = "auto";
     State state_ = State::Ready;

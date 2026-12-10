@@ -126,6 +126,14 @@ HWND App::add(int id, int page, const wchar_t* type, const wchar_t* text, DWORD 
 HWND App::control(int id) const { for (const auto& c : controls_) if (c.id == id) return c.window; return nullptr; }
 
 void App::createControls() {
+    add(105,-1,L"BUTTON",L"Vocabulary");
+    add(150,4,L"STATIC",L"Personal vocabulary");
+    add(151,4,L"EDIT",L"",WS_TABSTOP|WS_BORDER|ES_MULTILINE|ES_WANTRETURN|ES_AUTOVSCROLL|WS_VSCROLL);
+    add(152,4,L"BUTTON",L"Save vocabulary");
+    SendMessageW(control(151),EM_SETLIMITTEXT,1024,0);
+    { std::ifstream input(dataDir_/L"vocabulary.txt",std::ios::binary);
+      std::string bytes((std::istreambuf_iterator<char>(input)),{}); vocabulary_=fromUtf8(bytes);
+      SetWindowTextW(control(151),vocabulary_.c_str()); }
     add(104,-1,L"BUTTON",L"Dashboard");
     add(146,3,L"BUTTON",L"Start recording"); add(147,3,L"BUTTON",L"Recent dictations");
     add(145,2,L"BUTTON",L"");
@@ -173,6 +181,8 @@ void App::layout() {
     r.right = MulDiv(r.right,96,dpi_); r.bottom = MulDiv(r.bottom,96,dpi_);
     const int left = 220, margin = 28, x = left + margin, width = std::max(320L, r.right - x - margin);
     auto place = [&](int id,int x,int y,int w,int h) { MoveWindow(control(id),px(x),px(y),px(w),px(h),TRUE); };
+    place(105,16,362,left-32,40);
+    place(150,x,155,width,32); place(151,x,196,width,r.bottom-284); place(152,x,r.bottom-66,width,42);
     place(104,16,170,left-32,40);
     place(146,x,110,(width-12)/2,36); place(147,x+(width-12)/2+12,110,(width-12)/2,36);
     for (int i=0;i<3;++i) place(NAV_DICTATION+i,16,218+i*48,left-32,40);
@@ -205,7 +215,8 @@ void App::layout() {
 void App::setPage(int page) {
     page_ = page;
     for (const auto& c : controls_) ShowWindow(c.window,c.page == -1 || c.page == page ? SW_SHOW : SW_HIDE);
-    SetWindowTextW(control(TITLE),page==3 ? L"Dashboard" : page == 0 ? L"Dictation" : page == 1 ? L"History" : L"Settings");
+    SetWindowTextW(control(TITLE),page==4 ? L"Vocabulary" : page==3 ? L"Dashboard" : page == 0 ? L"Dictation" : page == 1 ? L"History" : L"Settings");
+    InvalidateRect(control(104),nullptr,TRUE); InvalidateRect(control(105),nullptr,TRUE);
     layout();
     for (int i=0;i<3;++i) InvalidateRect(control(NAV_DICTATION+i),nullptr,TRUE);
 }
@@ -339,8 +350,8 @@ void App::beginTranscription() {
     state_ = State::Transcribing; cancel_ = false; completed_ = false; progress_ = 0;
     const auto model = model_; const auto language = language_;
     refresh(); setStatus(L"Loading local model and transcribing...");
-    worker_ = std::thread([this,model,language] {
-        try { result_ = pipeline_.transcribe(audio_,model,language,cancel_,progress_); }
+    worker_ = std::thread([this,model,language,vocabulary=toUtf8(vocabulary_)] {
+        try { result_ = pipeline_.transcribe(audio_,model,language,cancel_,progress_,vocabulary); }
         catch (const std::exception&) { result_ = {}; result_.error = L"Transcription could not finish. Check memory and try a smaller model."; }
         catch (...) { result_ = {}; result_.error = L"Unexpected transcription error. Your previous transcripts are still available."; }
         completed_.store(true);
@@ -469,6 +480,15 @@ void App::loadHistory() {
 void App::command(int id, int notification) {
     if (id >= NAV_DICTATION && id <= NAV_SETTINGS) { setPage(id - NAV_DICTATION); return; }
     switch (id) {
+    case 105: setPage(4); break;
+    case 152: {
+        auto updated=windowText(control(151)); auto tmp=dataDir_/L"vocabulary.tmp";
+        std::ofstream out(tmp,std::ios::binary); out<<toUtf8(updated); out.close();
+        if(!out || !MoveFileExW(tmp.c_str(),(dataDir_/L"vocabulary.txt").c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) {
+            setStatus(L"Vocabulary could not be saved."); break;
+        }
+        vocabulary_=updated; setStatus(L"Vocabulary saved for your next transcription."); break;
+    }
     case 104: setPage(3); break;
     case 146: toggleRecording({}); break;
     case 147: setPage(1); break;

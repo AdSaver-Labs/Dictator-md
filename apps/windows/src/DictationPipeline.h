@@ -17,7 +17,7 @@ public:
     ~DictationPipeline();
     Transcription transcribe(const std::vector<float>& audio, const std::wstring& model,
                             const std::string& language, std::atomic<bool>& cancel,
-                            std::atomic<int>& progress);
+                            std::atomic<int>& progress, const std::string& vocabulary = {});
 private:
     whisper_context* context_ = nullptr;
     std::wstring loadedModel_;

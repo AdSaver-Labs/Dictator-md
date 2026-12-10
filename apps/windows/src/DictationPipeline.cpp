@@ -25,7 +25,7 @@ std::string toUtf8(const std::wstring& s) {
 DictationPipeline::~DictationPipeline() { if (context_) whisper_free(context_); }
 
 Transcription DictationPipeline::transcribe(const std::vector<float>& audio, const std::wstring& model,
-        const std::string& language, std::atomic<bool>& cancel, std::atomic<int>& progress) {
+        const std::string& language, std::atomic<bool>& cancel, std::atomic<int>& progress, const std::string& vocabulary) {
     Transcription result;
     if (cancel) { result.cancelled = true; return result; }
     if (language != "auto" && language != "en" && language != "bg") {
@@ -73,6 +73,7 @@ Transcription DictationPipeline::transcribe(const std::vector<float>& audio, con
     }
     auto params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     params.n_threads = std::clamp<int>(static_cast<int>(std::thread::hardware_concurrency()) - 1, 1, 8);
+    params.initial_prompt = vocabulary.empty() ? nullptr : vocabulary.c_str();
     params.translate = false;
     params.no_context = true;
     params.no_timestamps = true;
