@@ -257,6 +257,21 @@ void ui(const std::wstring& exe) {
     SendMessageW(dialog,WM_COMMAND,IDYES,0); pump();
     check(SendMessageW(GetDlgItem(app.window,120),LB_GETCOUNT,0,0)==0 && !std::filesystem::exists(directory / L"History"),"clear history removes only disposable test history");
     SendMessageW(app.window,WM_CLOSE,0,0); app.window=nullptr;
+    check(WaitForSingleObject(app.process.hProcess,5000)==WAIT_OBJECT_0,"first UI closed");
+    WritePrivateProfileStringW(L"Settings",L"Model",settings.c_str(),settings.c_str());
+    WritePrivateProfileStringW(L"Settings",L"HoldToTalk",L"1",settings.c_str());
+    Process gesture; gesture.start(L"\""+exe+L"\"",L"DictatorMDWindowsTestWindow",L"Dictator-md");
+    for(UINT key : {UINT(VK_RMENU),UINT(VK_F9)}) {
+        SendMessageW(gesture.window,WM_COMMAND,key==VK_RMENU?40003:41000+key,0);
+        auto edge=[&](bool up){INPUT i{};i.type=INPUT_KEYBOARD;i.ki.wVk=key;
+            i.ki.dwFlags=(up?KEYEVENTF_KEYUP:0)|(key==VK_RMENU?KEYEVENTF_EXTENDEDKEY:0);
+            i.ki.dwExtraInfo=0xD1C7;check(SendInput(1,&i,sizeof(i))==1,"send marked keyboard edge");pump(25);};
+        edge(false);edge(true);edge(false);edge(true);
+        pump(GetDoubleClickTime()+150);
+        check(text(GetDlgItem(gesture.window,113))==L"Stop and transcribe","double tap latches through both releases");
+        edge(false);edge(true);pump(400);
+        check(text(GetDlgItem(gesture.window,113))==L"Start recording","third tap stops without restarting");
+    }
     check(WaitForSingleObject(app.process.hProcess,5000)==WAIT_OBJECT_0,"app closes cleanly");
 }
 }

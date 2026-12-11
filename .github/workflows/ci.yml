@@ -178,6 +178,10 @@ jobs:
           build/windows/WindowsTests.exe --bulgarian build/windows/ggml-medium-q5_0.bin build/windows/fixtures/bg.wav whisper.cpp/samples/jfk.wav
           if ($LASTEXITCODE -ne 0) { throw 'Bulgarian recognition/delivery failed' }
 
+      - name: Verify real process upgrade and rollback from published Windows build
+        shell: powershell
+        run: ./apps/windows/tests/UpdateIntegration.ps1
+
       - name: Smoke test Windows executable launches
         shell: pwsh
         run: |

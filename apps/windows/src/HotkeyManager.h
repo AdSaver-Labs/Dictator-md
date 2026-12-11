@@ -8,6 +8,7 @@ constexpr bool matchesDoubleTap(unsigned long long deadline,unsigned long long n
 }
 class HotkeyManager {
 public:
+    static inline ULONG_PTR testMarker=0;
     bool registerRightAlt(HWND window);
     bool registerKey(HWND window,UINT vk,const std::wstring& label);
     bool registerF8(HWND window);

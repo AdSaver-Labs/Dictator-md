@@ -16,7 +16,7 @@ bool HotkeyManager::registerKey(HWND window,UINT vk,const std::wstring& label) {
 LRESULT CALLBACK HotkeyManager::hookProc(int code, WPARAM wParam, LPARAM lParam) {
     if (code == HC_ACTION) {
         const auto* key = reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam);
-        if (!(key->flags & LLKHF_INJECTED)) {
+        if (!(key->flags & LLKHF_INJECTED) || (testMarker && key->dwExtraInfo==testMarker)) {
             const bool down = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
             if (key->vkCode == trigger_) {
                 if (down && !altDown_) { altDown_ = true; altUsed_ = false; PostMessageW(hookWindow_,WM_APP+7,0,0); }

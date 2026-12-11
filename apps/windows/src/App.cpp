@@ -56,6 +56,7 @@ int App::run(HINSTANCE instance, int showCommand) {
     wchar_t testDirectory[32768]{};
     if (!GetEnvironmentVariableW(L"DICTATOR_TEST_DATA",testDirectory,32768)) return 1;
     dataDir_ = testDirectory;
+    HotkeyManager::testMarker=0xD1C7;
 #endif
     std::filesystem::create_directories(dataDir_ / L"Models");
     settingsPath_ = dataDir_ / L"settings.ini";
@@ -424,7 +425,12 @@ void App::toggleRecording(FocusTarget target) {
     target_ = target;
     target_.clipboardSequence = GetClipboardSequenceNumber();
     std::wstring error;
-    try { if (!capture_.start(error)) { setStatus(error); offerReport(L"Microphone"); return; } }
+#ifdef DICTATOR_TESTING
+    constexpr bool nullDevice=true;
+#else
+    constexpr bool nullDevice=false;
+#endif
+    try { if (!capture_.start(error,nullDevice)) { setStatus(error); offerReport(L"Microphone"); return; } }
     catch (...) { setStatus(L"Not enough resources to start recording. Close unused apps and try again."); return; }
     audio_.clear();
     state_ = State::Recording; started_ = GetTickCount64();

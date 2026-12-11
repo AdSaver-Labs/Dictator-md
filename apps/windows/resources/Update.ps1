@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][int]$AppPid)
+param([Parameter(Mandatory)][int]$AppPid,[switch]$NonInteractive)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $repo = 'https://api.github.com/repos/AdSaver-Labs/Dictator-md/releases/latest'
@@ -45,7 +45,7 @@ try {
         Start-Process $exe
         $closed=$false
     }
-    [void][Windows.Forms.MessageBox]::Show($msg,'Dictator-md update')
+    if($NonInteractive){Write-Warning $msg}else{[void][Windows.Forms.MessageBox]::Show($msg,'Dictator-md update')}
 } finally {
     if($work -and !$closed -and (Test-Path $work)){Remove-Item -LiteralPath $work -Recurse -Force}
 }
