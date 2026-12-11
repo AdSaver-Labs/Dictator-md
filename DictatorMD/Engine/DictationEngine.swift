@@ -12,6 +12,32 @@ enum DictationState: String {
 
 @Observable
 final class DictationEngine {
+    enum Trial: String, CaseIterable { case normal = "Saved model", large = "Whisper Large v3", bg = "BGmASR · Bulgarian" }
+    var nextTrial: Trial = .normal
+    private var recordingTrial: Trial = .normal
+
+    private static func runBulgarianTrial(_ samples: [Float]) throws -> String {
+        let lab = AppPaths.supportSubdirectory("ModelLab")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let input = directory.appendingPathComponent("audio.f32"), output = directory.appendingPathComponent("text")
+        try samples.withUnsafeBytes { try Data($0).write(to: input) }
+        let task = Process()
+        task.executableURL = lab.appendingPathComponent("runtime/bin/python")
+        task.arguments = ["-c", """
+        import sys, pathlib, os
+        os.environ.update(HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1')
+        sys.path.insert(0,str(pathlib.Path(sys.argv[1])/'bgmasr'))
+        import numpy as np
+        from bgmasr import BgASR
+        model=BgASR.from_pretrained(str(pathlib.Path(sys.argv[1])/'bgmasr'), device='cpu')
+        pathlib.Path(sys.argv[3]).write_text(model.transcribe(np.fromfile(sys.argv[2],dtype='<f4'),sr=16000)['text'],encoding='utf-8')
+        """,lab.path,input.path,output.path]
+        try task.run();task.waitUntilExit()
+        guard task.terminationStatus == 0 else { throw CocoaError(.executableRuntimeMismatch) }
+        return try String(contentsOf: output, encoding: .utf8)
+    }
     private(set) var state: DictationState = .idle
     private(set) var lastTranscription: String = ""
     private(set) var isModelLoaded: Bool = false
@@ -418,6 +444,8 @@ final class DictationEngine {
 
         do {
             try audioCapture.startRecording()
+            recordingTrial = nextTrial
+            nextTrial = .normal
         } catch {
             fputs("[DictationEngine] Failed to start recording: \(error)\n", stderr)
             DebugLog.shared.log("[DictationEngine] startRecording failed error=\(error.localizedDescription)")
@@ -650,6 +678,7 @@ final class DictationEngine {
         let gate = operationGate
 
         let bridge = self.whisperBridge
+        let trial = reviewAudio == nil ? recordingTrial : .normal
         // A language switch in the UI applies to the next recording, not audio
         // already captured with this operation's model and destination.
         let basePrompt = AppSettings.shared.vocabularyPrompt
@@ -685,7 +714,24 @@ final class DictationEngine {
 
             guard gate.isActive else { return }
 
-            var transcription = bridge.transcribe(
+            let trialBridge: WhisperBridge
+            do {
+                trialBridge = trial == .large ? try WhisperBridge(modelPath: ModelManager.shared.modelsDirectory.appendingPathComponent("ggml-large-v3.bin").path) : bridge
+            } catch {
+                await resetToIdle()
+                await MainActor.run { self?.userFacingError = "Whisper Large v3 could not be loaded." }
+                return
+            }
+            var transcription: WhisperBridge.Transcription
+            if trial == .bg {
+                do { transcription = .init(text: try Self.runBulgarianTrial(audioBuffer), language: .bulgarian) }
+                catch {
+                    await resetToIdle()
+                    await MainActor.run { self?.userFacingError = "BGmASR could not transcribe this recording." }
+                    return
+                }
+            } else {
+            transcription = trialBridge.transcribe(
                 audioBuffer: audioBuffer,
                 language: language,
                 vocabulary: vocabulary,
@@ -698,13 +744,14 @@ final class DictationEngine {
                     }
                 } : nil
             )
+            }
             DebugLog.shared.log("[DictationEngine] firstTranscription length=\(transcription.text.count) language=\(transcription.language.whisperCode)")
 
-            if transcription.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, audioDuration >= 0.45 {
+            if trial != .bg, transcription.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, audioDuration >= 0.45 {
                 if Self.shouldRetryWithoutVAD(voiceEnergy) {
                     fputs("[DictationEngine] Empty VAD result; retrying without VAD.\n", stderr)
                     DebugLog.shared.log("[DictationEngine] retryWithoutVAD audioDuration=\(String(format: "%.2f", audioDuration)) rms=\(String(format: "%.5f", voiceEnergy.rms)) peak=\(String(format: "%.5f", voiceEnergy.peak))")
-                    transcription = bridge.transcribe(
+                    transcription = trialBridge.transcribe(
                         audioBuffer: audioBuffer,
                         language: transcription.requiresLanguageReview ? language : transcription.language,
                         useVAD: false,
@@ -717,10 +764,10 @@ final class DictationEngine {
             }
 
             let requiresLanguageReview = transcription.requiresLanguageReview
-            if Self.shouldRetryForLanguageViolation(transcription.text, language: transcription.language) {
+            if trial != .bg && Self.shouldRetryForLanguageViolation(transcription.text, language: transcription.language) {
                 let fallbackLanguage = Self.fallbackLanguage(for: transcription.language)
                 DebugLog.shared.log("[DictationEngine] retryLanguageViolation requested=\(language.whisperCode) fallback=\(fallbackLanguage.whisperCode)")
-                transcription = bridge.transcribe(
+                transcription = trialBridge.transcribe(
                     audioBuffer: audioBuffer,
                     language: fallbackLanguage,
                     useVAD: false,

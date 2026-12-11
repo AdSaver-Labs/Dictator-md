@@ -2529,10 +2529,9 @@ private struct ModelSection: View {
     var body: some View {
         VStack(spacing: 14) {
             // Recommended quantized models
-            let lab = URL(fileURLWithPath: "/Applications/Dictator-md Model Lab.app")
-            if FileManager.default.fileExists(atPath: lab.path) {
-                Button("Compare Whisper Large v3 and BGmASR…") { NSWorkspace.shared.open(lab) }
-            }
+            Picker("Next dictation", selection: Binding(get: { engine.nextTrial }, set: { engine.nextTrial = $0 })) {
+                ForEach(DictationEngine.Trial.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.disabled(engine.state != .idle)
             CardHeader("Recommended (Quantized)", subtitle: "Smaller, faster, near-identical accuracy")
 
             ForEach(ModelManager.ModelInfo.recommended) { model in
