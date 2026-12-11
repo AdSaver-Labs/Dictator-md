@@ -4,8 +4,8 @@ $install=Join-Path $root 'old'
 $payload=Join-Path $root 'payload'
 $null=New-Item -ItemType Directory -Path $install,$payload -Force
 $oldZip=Join-Path $root 'old.zip'
-Invoke-WebRequest https://github.com/AdSaver-Labs/Dictator-md/releases/download/v1.0.38/Dictator-md-windows-preview.zip -OutFile $oldZip -UseBasicParsing
-if ((Get-FileHash $oldZip).Hash -ine '9e7d289b408acf0e793ffe0306cb88dbbec23996a6295d99bd1bd14a833b34ad'){throw 'Old fixture hash mismatch'}
+Invoke-WebRequest https://github.com/AdSaver-Labs/Dictator-md/releases/download/v1.0.39/Dictator-md-windows-preview.zip -OutFile $oldZip -UseBasicParsing
+if ((Get-FileHash $oldZip).Hash -ine 'ee5b13f462c1a525d2fece73632621fbc39d786c5265c3840d8f1d5acfeac027'){throw 'Old fixture hash mismatch'}
 Expand-Archive $oldZip $install
 Copy-Item build/windows/Dictator-md.exe,build/windows/*.dll,apps/windows/resources/Update.ps1 $payload
 $exe=Join-Path $install 'Dictator-md.exe'
@@ -23,7 +23,7 @@ try {
         $digest=(Get-FileHash $fixture).Hash.ToLowerInvariant()
         # Substitute only release transport and the modal error display; the real
         # installer performs version checks, file replacement, launch and rollback.
-        function Invoke-RestMethod { @{tag_name='v1.0.39';assets=@(@{name='Dictator-md-windows-preview.zip';digest="sha256:$digest"})} }
+        function Invoke-RestMethod { @{tag_name='v1.0.40';assets=@(@{name='Dictator-md-windows-preview.zip';digest="sha256:$digest"})} }
         function Invoke-WebRequest { param($Uri,$OutFile,[switch]$UseBasicParsing) Copy-Item $fixture $OutFile }
         Start-Process $exe
         $old=VisibleApp

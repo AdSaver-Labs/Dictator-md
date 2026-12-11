@@ -2,6 +2,8 @@ name: ASR comparison
 on:
   push:
     branches: [codex/recovery-asr-comparison]
+    paths: ['scripts/compare-asr.py']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

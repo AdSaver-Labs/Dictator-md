@@ -41,6 +41,10 @@ enum LanguageReviewEngineSmoke {
         AppSettings.shared.soundFeedbackEnabled = false
         let bridge = try WhisperBridge(modelPath: CommandLine.arguments[1])
         let engine = DictationEngine(testBridge: bridge)
+        if CommandLine.arguments.contains("--node-click") {
+            try await checkPipeline(engine, english: audio("jfk.wav"), bulgarian: [])
+            return
+        }
         precondition(!engine.shouldPresentReviewSheet(floatingNodeEnabled: true))
         precondition(!engine.shouldPresentReviewSheet(floatingNodeEnabled: false))
         let boardCount = NSPasteboard.general.changeCount
@@ -114,6 +118,7 @@ enum LanguageReviewEngineSmoke {
             (.auto, english, "English"), (.auto, bulgarian, "Bulgarian")
         ]
         for (index, test) in cases.enumerated() {
+            if index > 0 && CommandLine.arguments.contains("--node-click") { break }
             _ = try fixture.command("reset")
             _ = try fixture.command("clipboardOnly")
             _ = try fixture.command("focusOriginal")
@@ -145,6 +150,41 @@ enum LanguageReviewEngineSmoke {
                 throw LiveInsertionTest.Failure("Incorrect original-field paste or changed other field")
             }
             print("PASS engine pipeline \(index + 1): \(test.0.rawValue) -> \(test.2), ASR, History, original-field clipboard delivery")
+            if CommandLine.arguments.contains("--node-click") {
+                _ = try fixture.command("reset")
+                _ = try fixture.command("focusOriginal")
+                FloatingNodeController.shared.show(engine: engine)
+                defer { FloatingNodeController.shared.hide() }
+                guard let panel = NSApp.windows.first(where: {$0.title == "Dictator-md Floating Node"}) else { throw LiveInsertionTest.Failure("Node missing") }
+                let top = NSScreen.screens[0].frame.maxY
+                func post(_ type: CGEventType, _ pt: CGPoint) {
+                    CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: pt, mouseButton: .left)?.post(tap: .cghidEventTap)
+                }
+                post(.mouseMoved, CGPoint(x: panel.frame.midX, y: top-panel.frame.midY))
+                try await Task.sleep(nanoseconds: 650_000_000)
+                func attr(_ e: AXUIElement, _ key: String) -> CFTypeRef? {
+                    var v: CFTypeRef?
+                    AXUIElementCopyAttributeValue(e,key as CFString,&v)
+                    return v
+                }
+                func button(_ e: AXUIElement, _ depth: Int) -> AXUIElement? {
+                    if attr(e,"AXDescription") as? String == "Paste last transcript" || attr(e,"AXTitle") as? String == "Paste last transcript" { return e }
+                    guard depth < 15 else {return nil}
+                    for child in attr(e,"AXChildren") as? [AXUIElement] ?? [] { if let found = button(child,depth+1) {return found} }
+                    return nil
+                }
+                guard let hit = button(AXUIElementCreateApplication(getpid()),0), let origin = attr(hit,"AXPosition"), let size = attr(hit,"AXSize") else { throw LiveInsertionTest.Failure("Expanded recovery control not found") }
+                var p = CGPoint.zero, s = CGSize.zero
+                AXValueGetValue(origin as! AXValue,.cgPoint,&p)
+                AXValueGetValue(size as! AXValue,.cgSize,&s)
+                let center = CGPoint(x:p.x+s.width/2,y:p.y+s.height/2)
+                post(.mouseMoved,center); post(.leftMouseDown,center); post(.leftMouseUp,center)
+                for _ in 0..<40 {
+                    try await Task.sleep(nanoseconds: 100_000_000)
+                    if try fixture.command("snapshot")["original"] == "Before \(inserted) tail" {print("PASS physical recovery click and exact editor readback"); return}
+                }
+                throw LiveInsertionTest.Failure("Physical click did not deliver exact text")
+            }
         }
         print("All four full engine-to-editor pipeline checks passed; personal History untouched.")
     }
