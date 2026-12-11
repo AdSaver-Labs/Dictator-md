@@ -32,9 +32,9 @@ try {
         if($running.Id -eq $old.Id){throw 'Original process was never replaced'}
         $wanted=if($bad){$oldHash}else{(Get-FileHash "$payload/Dictator-md.exe").Hash}
         if((Get-FileHash $exe).Hash -ne $wanted){throw 'Wrong executable after update'}
-        if(!$running.CloseMainWindow() -or !$running.WaitForExit(5000)){throw 'Updated or restored app not responsive'}
+        if(![DictatorDashboard]::Close($running.Id) -or !$running.WaitForExit(5000)){throw 'Updated or restored app not responsive'}
     }
 } finally {
-    Get-Process Dictator-md -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | Stop-Process
+    Get-Process Dictator-md -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | ForEach-Object { $_.Kill(); $_.WaitForExit() }
     Remove-Item $root -Recurse -Force
 }
