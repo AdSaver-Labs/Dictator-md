@@ -103,6 +103,12 @@ int App::run(HINSTANCE instance, int showCommand) {
     SetTimer(window_, 1, 100, nullptr);
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
+        if(choosingKey_ && (message.message==WM_KEYDOWN || message.message==WM_SYSKEYDOWN)){
+            choosingKey_=false; UINT vk=static_cast<UINT>(message.wParam);
+            if(vk==VK_MENU) vk=(message.lParam&(1<<24))?VK_RMENU:VK_LMENU;
+            if(vk!=VK_ESCAPE) configureHotkey(41000+vk); else setStatus(L"Shortcut unchanged.");
+            continue;
+        }
         if (!IsDialogMessageW(window_, &message)) { TranslateMessage(&message); DispatchMessageW(&message); }
     }
     cancel_ = true;
@@ -180,6 +186,7 @@ void App::createControls() {
     add(173,4,L"BUTTON",L"No suggested terms"); 
     add(172,1,L"EDIT",L"",WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL);
     SendMessageW(control(172),EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"Search dictations"));
+    add(174,2,L"BUTTON",L"Choose key...");
     add(171,-1,L"BUTTON",L"Report a problem");
     add(UPDATE,2,L"BUTTON",L"Check and install update");
     holdMode_=GetPrivateProfileIntW(L"Settings",L"HoldToTalk",0,settingsPath_.c_str())!=0;
@@ -217,7 +224,7 @@ void App::layout() {
     place(HISTORY_COPY,x,r.bottom-68,(width-12)/2,42); place(HISTORY_CLEAR,x+(width-12)/2+12,r.bottom-68,(width-12)/2,42);
     place(MODEL_LABEL,x,154,width,70);
     place(DOWNLOAD,x,232,(width-12)/2,44); place(BROWSE,x+(width-12)/2+12,232,(width-12)/2,44);
-    place(HOTKEY_LABEL,x,306,width,28);
+    place(HOTKEY_LABEL,x,306,width-150,28);place(174,x+width-144,294,144,42);
     place(IDM_DICTATOR_SET_RIGHT_ALT,x,348,(width-36)/4,42);
     place(IDM_DICTATOR_SET_F8,x+(width-36)/4+12,348,(width-36)/4,42);
     place(IDM_DICTATOR_SET_CTRL_ALT_SPACE,x+2*((width-36)/4+12),348,(width-36)/4,42);
@@ -532,6 +539,11 @@ void App::configureHotkey(int id) {
     if (state_ != State::Ready || setupDialog_) return;
     bool ok = true;
     if (id == IDM_DICTATOR_CLEAR_HOTKEY) hotkey_.unregister(window_);
+    else if(id>41000 && id<=41254){
+        UINT vk=id-41000; wchar_t name[64]{}; auto scan=MapVirtualKeyW(vk,MAPVK_VK_TO_VSC_EX);
+        GetKeyNameTextW(((scan&255)<<16)|((scan&0xff00)?1<<24:0),name,64);
+        ok=hotkey_.registerKey(window_,vk,*name?name:L"Custom key");
+    }
     else if (id == IDM_DICTATOR_SET_RIGHT_ALT) ok = hotkey_.registerRightAlt(window_);
     else if (id == IDM_DICTATOR_SET_F8) ok = hotkey_.registerF8(window_);
     else if (id == IDM_DICTATOR_SET_CTRL_ALT_SPACE) ok = hotkey_.registerCtrlAltSpace(window_);
@@ -591,6 +603,7 @@ void App::command(int id, int notification) {
         SetWindowTextW(control(151),next.c_str()); suggested_.clear();SetWindowTextW(control(173),L"No suggested terms");
         setStatus(L"Term added to draft. Select Save vocabulary to use it.");
     } break;
+    case 174: if(state_==State::Ready){choosingKey_=true;setStatus(L"Press a key, or Escape to cancel.");}break;
     case 171: {
         const auto category=reportCategory_.empty()?std::wstring(L"General"):reportCategory_;
         auto preview=L"Open a public GitHub issue draft?\n\nIncluded: Windows / "+category+
@@ -705,12 +718,13 @@ LRESULT CALLBACK App::WindowProc(HWND window, UINT message, WPARAM wParam, LPARA
     case WM_COMMAND: app->command(LOWORD(wParam),HIWORD(wParam)); return 0;
     case WM_HOTKEY:
         if(wParam==ID_DICTATOR_HOTKEY && !app->setupDialog_ && !app->held_) {
-            if(app->holdMode_ && app->hotkeyChoice_==IDM_DICTATOR_SET_RIGHT_ALT) return 0;
+            if(app->choosingKey_ || (app->holdMode_ && (app->hotkeyChoice_==IDM_DICTATOR_SET_RIGHT_ALT || app->hotkeyChoice_>41000))) return 0;
             const bool start=app->state_==State::Ready;
             app->toggleRecording(start ? app->focus_.captureCurrentTarget() : FocusTarget{});
             app->held_=start && app->holdMode_ && app->state_==State::Recording;
         } return 0;
     case WM_APP+7:
+        if(app->choosingKey_)return 0;
         if(app->holdMode_ && app->state_==State::Recording && app->latched_) {
             app->latched_=false; app->toggleRecording({}); return 0;
         }
@@ -731,7 +745,7 @@ LRESULT CALLBACK App::WindowProc(HWND window, UINT message, WPARAM wParam, LPARA
     case WM_TIMER:
         if(app->state_!=State::Recording){app->held_=false;app->latched_=false;app->pendingRelease_=0;}
         if(app->pendingRelease_ && GetTickCount64()>=app->pendingRelease_){app->pendingRelease_=0;app->toggleRecording({});}
-        if(app->held_ && app->hotkeyChoice_!=IDM_DICTATOR_SET_RIGHT_ALT) {
+        if(app->held_ && app->hotkeyChoice_!=IDM_DICTATOR_SET_RIGHT_ALT && app->hotkeyChoice_<41000) {
             int key=app->hotkeyChoice_==IDM_DICTATOR_SET_F8 ? VK_F8 : app->hotkeyChoice_==IDM_DICTATOR_SET_RIGHT_ALT ? VK_RMENU : VK_SPACE;
             if(!(GetAsyncKeyState(key)&0x8000) || app->state_!=State::Recording) {
                 app->held_=false; if(app->state_==State::Recording) app->toggleRecording({});

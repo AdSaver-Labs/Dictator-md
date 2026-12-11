@@ -2,13 +2,14 @@
 
 #include "WindowsIds.h"
 
-bool HotkeyManager::registerRightAlt(HWND window) {
+bool HotkeyManager::registerRightAlt(HWND window) { return registerKey(window,VK_RMENU,L"Right Alt"); }
+bool HotkeyManager::registerKey(HWND window,UINT vk,const std::wstring& label) {
     unregister(window);
-    hookWindow_ = window;
+    hookWindow_ = window; trigger_=vk;
     hook_ = SetWindowsHookExW(WH_KEYBOARD_LL, hookProc, GetModuleHandleW(nullptr), 0);
     if (!hook_) { hookWindow_ = nullptr; return false; }
     registered_ = true;
-    activeHotkeyLabel_ = L"Right Alt";
+    activeHotkeyLabel_ = label;
     return true;
 }
 
@@ -17,7 +18,7 @@ LRESULT CALLBACK HotkeyManager::hookProc(int code, WPARAM wParam, LPARAM lParam)
         const auto* key = reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam);
         if (!(key->flags & LLKHF_INJECTED)) {
             const bool down = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
-            if (key->vkCode == VK_RMENU) {
+            if (key->vkCode == trigger_) {
                 if (down && !altDown_) { altDown_ = true; altUsed_ = false; PostMessageW(hookWindow_,WM_APP+7,0,0); }
                 else if (!down && altDown_) {
                     altDown_ = false;
