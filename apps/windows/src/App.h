@@ -35,6 +35,8 @@ private:
     void paintDashboard(HDC dc);
     void positionNode();
     void recordActivity();
+    void suggestTerms(const std::wstring& transcript);
+    std::wstring suggested_;
     void offerReport(const wchar_t* category);
     std::wstring reportCategory_;
     void updatePeriod();

@@ -177,6 +177,7 @@ void App::createControls() {
     add(IDM_DICTATOR_CLEAR_HOTKEY,2,L"BUTTON",L"Clear shortcut");
     add(HISTORY_SAVE,2,L"BUTTON",L"Save history on this device: Off");
     add(MIC_SETTINGS,2,L"BUTTON",L"Microphone permissions");
+    add(173,4,L"BUTTON",L"No suggested terms"); 
     add(172,1,L"EDIT",L"",WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL);
     SendMessageW(control(172),EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"Search dictations"));
     add(171,-1,L"BUTTON",L"Report a problem");
@@ -196,7 +197,7 @@ void App::layout() {
     place(164,x,122,width,28); place(165,x,252,width,30);
     place(171,16,408,left-32,36);
     place(105,16,362,left-32,40);
-    place(150,x,155,width,32); place(151,x,196,width,r.bottom-284); place(152,x,r.bottom-66,width,42);
+    place(150,x,155,width,32); place(151,x,196,width,r.bottom-284); place(152,x,r.bottom-66,width/2-6,42); place(173,x+width/2+6,r.bottom-66,width/2-6,42);
     place(104,16,170,left-32,40);
     place(146,x,110,(width-12)/2,36); place(147,x+(width-12)/2+12,110,(width-12)/2,36);
     for (int i=0;i<3;++i) place(NAV_DICTATION+i,16,218+i*48,left-32,40);
@@ -288,6 +289,18 @@ void App::positionNode() {
 }
 static std::wstring dayKey(const tm& day) {
     wchar_t key[16]{}; wcsftime(key,16,L"%Y-%m-%d",&day); return key;
+}
+void App::suggestTerms(const std::wstring& transcript) {
+    // Learning is session-only unless the user chooses to save a term.
+    std::wistringstream words(transcript); std::wstring term;
+    for(;words>>term;){
+        while(!term.empty() && wcschr(L".,;:!?",term.back())) term.pop_back();
+        if(term.size()<3 || term.size()>48 || term==suggested_ || vocabulary_.find(term)!=std::wstring::npos) continue;
+        WORD kind=0; GetStringTypeW(CT_CTYPE1,term.data(),1,&kind); if(!(kind&C1_UPPER)) continue;
+        if(std::any_of(history_.begin(),history_.end(),[&](const std::wstring& prior){
+            std::wistringstream tokens(prior); std::wstring t; while(tokens>>t){while(!t.empty() && wcschr(L".,;:!?",t.back()))t.pop_back(); if(t==term)return true;}return false;
+        })){suggested_=term; SetWindowTextW(control(173),(L"Review: "+term).c_str()); break;}
+    }
 }
 void App::recordActivity() {
     time_t now=time(nullptr); tm local{}; localtime_s(&local,&now);
@@ -486,6 +499,7 @@ void App::finishWork() {
         vocabularyText(vocabulary_,&latestText_);
         recordActivity(); updatePeriod();
         SetWindowTextW(control(TEXT),latestText_.c_str());
+        suggestTerms(latestText_);
         const bool saved = remember(latestText_);
         std::wstring reason;
         const bool sent = injector_.insertText(target_,latestText_,window_,&reason);
@@ -571,6 +585,12 @@ void App::command(int id, int notification) {
         if(notification==CBN_SELCHANGE) { auto selected=SendMessageW(control(id),CB_GETCURSEL,0,0);
             if(selected>=0 && selected<=5) {period_=static_cast<int>(selected); updatePeriod();} }
         break;
+    case 173: if(!suggested_.empty()){
+        auto draft=windowText(control(151)); auto next=draft+(draft.empty()?L"":L"\r\n")+suggested_;
+        if(next.size()>1024){setStatus(L"Vocabulary is full. Remove a term before adding another.");break;}
+        SetWindowTextW(control(151),next.c_str()); suggested_.clear();SetWindowTextW(control(173),L"No suggested terms");
+        setStatus(L"Term added to draft. Select Save vocabulary to use it.");
+    } break;
     case 171: {
         const auto category=reportCategory_.empty()?std::wstring(L"General"):reportCategory_;
         auto preview=L"Open a public GitHub issue draft?\n\nIncluded: Windows / "+category+
@@ -627,6 +647,7 @@ void App::command(int id, int notification) {
     case HISTORY_CLEAR:
         if (MessageBoxW(window_,L"Delete this app's saved and session transcript history?",L"Clear history",MB_YESNO|MB_ICONQUESTION) == IDYES) {
             std::error_code e; std::filesystem::remove_all(dataDir_ / L"History",e);
+            suggested_.clear(); SetWindowTextW(control(173),L"No suggested terms");
             history_.clear(); SendMessageW(control(HISTORY_LIST),LB_RESETCONTENT,0,0); SetWindowTextW(control(HISTORY_TEXT),L"");
             setStatus(e ? L"Session history cleared, but saved files could not be deleted." : L"History cleared.");
         } break;
