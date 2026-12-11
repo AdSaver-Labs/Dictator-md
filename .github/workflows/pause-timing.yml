@@ -1,0 +1,39 @@
+name: Pause timing experiment
+on:
+  push:
+    branches: [codex/pause-timing]
+permissions:
+  contents: read
+jobs:
+  recordings:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          curl -fsSL --retry 3 https://huggingface.co/datasets/google/fleurs/resolve/main/data/bg_bg/audio/dev.tar.gz -o dev.tar.gz
+          tar xf dev.tar.gz --wildcards '*10036701932997330991.wav'
+          ffmpeg -loglevel error -i "$(find . -name 10036701932997330991.wav)" -ac 1 -ar 16000 -c:a pcm_s16le bg.wav
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fleurs-bg-cc-by-4
+          path: bg.wav
+          retention-days: 1
+  windows:
+    needs: recordings
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/download-artifact@v4
+        with:
+          name: fleurs-bg-cc-by-4
+      - run: cmake -S whisper.cpp -B bench -DWHISPER_BUILD_TESTS=OFF -DGGML_NATIVE=OFF
+      - run: cmake --build bench --config Release --target whisper-cli --parallel 3
+      - shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 3 https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin -o model.bin
+          if ($LASTEXITCODE) {throw 'model unavailable'}
+          $cli=(Get-ChildItem bench -Recurse -Filter whisper-cli.exe | Select-Object -First 1).FullName
+          python scripts/pause-timing.py $cli model.bin whisper.cpp/samples/jfk.wav bg.wav timing
