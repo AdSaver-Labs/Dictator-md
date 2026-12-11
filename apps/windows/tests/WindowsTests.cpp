@@ -320,7 +320,10 @@ int wmain(int argc,wchar_t** argv) {
                 int k=n?(n-1)%3:0; auto &clip=k==0?en:k==1?bg:mixed;
                 {std::ofstream f(dir/L"timing.f32",std::ios::binary);f.write(reinterpret_cast<const char*>(clip.data()),clip.size()*sizeof(float));}
                 SendMessageW(app.window,WM_COMMAND,k==0?142:k==1?143:112,0);
-                HWND field=GetDlgItem(edit.window,1);SetWindowTextW(field,L"prefix ");edit.focus();key(false);pump(450);
+                // Keep the dashboard out of the editor's hit area on small hosted displays.
+                ShowWindowAsync(app.window,SW_MINIMIZE);pump(300);
+                HWND field=GetDlgItem(edit.window,1);SendMessageW(field,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L"prefix "));
+                edit.focus();key(false);pump(450);
                 check(text(GetDlgItem(app.window,113))==L"Stop and transcribe","global shortcut started recording");
                 auto start=GetTickCount64();key(true);
                 std::wstring value;
