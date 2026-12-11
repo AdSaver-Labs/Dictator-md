@@ -1,0 +1,59 @@
+name: ASR comparison
+on:
+  push:
+    branches: [codex/recovery-asr-comparison]
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq espeak-ng ffmpeg
+          mkdir fixtures
+          espeak-ng -v bg -s 150 -w bg.wav 'Днес в Благоевград обсъждахме диклофенак и продуктите на Допелхерц'
+          ffmpeg -loglevel error -i bg.wav -ar 16000 -ac 1 fixtures/bg.wav
+          i=0
+          while IFS='|' read -r lang clause; do
+            espeak-ng -v "$lang" -s 155 -w "$i.wav" "$clause"
+            echo "file '$i.wav'" >> list
+            i=$((i+1))
+          done <<'EOF'
+          bg|Помолих
+          en|Hermes
+          bg|да провери
+          en|PostgreSQL
+          bg|и
+          en|Kubernetes
+          bg|в
+          en|GitHub
+          EOF
+          ffmpeg -loglevel error -f concat -safe 0 -i list -ar 16000 -ac 1 fixtures/mixed.wav
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fixtures
+          path: fixtures
+  compare:
+    needs: fixtures
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/download-artifact@v4
+        with:
+          name: fixtures
+          path: fixtures
+      - run: cmake -S whisper.cpp -B benchbuild -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF -DGGML_NATIVE=OFF
+      - run: cmake --build benchbuild --config Release --target whisper-cli --parallel 3
+      - run: python scripts/compare-asr.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.os }}
+          path: bench/results.json

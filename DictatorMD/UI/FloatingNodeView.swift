@@ -322,11 +322,13 @@ struct FloatingNodeView: View {
                     }
                     if isWorking { processingIndicator }
                     if !engine.lastTranscription.isEmpty {
-                        Button { engine.copyLastTranscription() } label: {
-                            Image(systemName: "doc.on.doc")
+                        Button { engine.pasteLastTranscript() } label: {
+                            Image(systemName: "clipboard")
                         }
                         .buttonStyle(.plain)
-                        .help("Copy last transcription")
+                        .disabled(engine.state != .idle)
+                        .accessibilityLabel("Paste last transcript")
+                        .help("Paste last transcript into the selected field")
                     }
                 }
                 settingsButton
