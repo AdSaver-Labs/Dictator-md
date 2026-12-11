@@ -174,6 +174,25 @@ void ui(const std::wstring& exe) {
     Process app; app.start(L"\""+exe+L"\"",L"DictatorMDWindowsTestWindow",L"Dictator-md");
     wchar_t dpiText[16]{}; GetEnvironmentVariableW(L"DICTATOR_TEST_DPI",dpiText,16);
     const int dpi=dpiText[0] ? _wtoi(dpiText) : 96;
+    {
+        wchar_t self[32768]{}; GetModuleFileNameW(nullptr,self,32768);
+        Process editor;
+        editor.start(L"\""+std::wstring(self)+L"\" --editor recovery",L"DictatorTestEditor",L"recovery");
+        editor.focus();
+        HWND node=FindWindowW(L"DictatorMDRecordingIndicator",nullptr);
+        check(node!=nullptr,"real overlay window exists");
+        RECT bounds{}; GetWindowRect(node,&bounds);
+        SetCursorPos((bounds.left+bounds.right)/2,(bounds.top+bounds.bottom)/2);
+        pump(500);
+        GetWindowRect(node,&bounds);
+        check(bounds.right-bounds.left>=MulDiv(390,dpi,96),"hover reveals recovery action");
+        SetCursorPos(bounds.left+MulDiv(228,dpi,96),(bounds.top+bounds.bottom)/2);
+        INPUT clicks[2]{}; clicks[0].type=clicks[1].type=INPUT_MOUSE;
+        clicks[0].mi.dwFlags=MOUSEEVENTF_LEFTDOWN; clicks[1].mi.dwFlags=MOUSEEVENTF_LEFTUP;
+        check(SendInput(2,clicks,sizeof(INPUT))==2,"click recovery button");
+        pump(800);
+        check(text(GetDlgItem(editor.window,1))==L"prefix "+saved,"node click pastes exact saved text into foreground editor once");
+    }
     for (auto size : {SIZE{900,580},SIZE{900,680},SIZE{1400,900}}) {
         SetWindowPos(app.window,nullptr,40,40,MulDiv(size.cx,dpi,96),MulDiv(size.cy,dpi,96),SWP_NOZORDER);
         for (int page : {101,102,103,104,105}) {

@@ -100,6 +100,10 @@ int App::run(HINSTANCE instance, int showCommand) {
     ShowWindow(window_, showCommand == SW_SHOWDEFAULT ? SW_SHOWNORMAL : showCommand);
     UpdateWindow(window_);
     loadHistory();
+#ifdef DICTATOR_TESTING
+    // Seed a completed transcript only in the isolated UI test executable.
+    if (!history_.empty()) latestText_ = history_.front();
+#endif
     if (hotkeyChoice_) configureHotkey(hotkeyChoice_);
     SetTimer(window_, 1, 100, nullptr);
     MSG message{};
@@ -285,9 +289,10 @@ void App::positionNode() {
     MONITORINFO mon{sizeof(mon)}; GetMonitorInfoW(MonitorFromWindow(GetForegroundWindow(),MONITOR_DEFAULTTOPRIMARY),&mon);
     int cx=(mon.rcWork.left+mon.rcWork.right)/2, bottom=mon.rcWork.bottom-px(6);
     POINT cursor{}; GetCursorPos(&cursor);
-    RECT region{cx-px(nodeExpanded_?110:32),bottom-px(nodeExpanded_?42:6),cx+px(nodeExpanded_?110:32),bottom};
+    const int expanded=latestText_.empty()?220:400;
+    RECT region{cx-px(nodeExpanded_?expanded/2:32),bottom-px(nodeExpanded_?42:6),cx+px(nodeExpanded_?expanded/2:32),bottom};
     nodeExpanded_=PtInRect(&region,cursor)!=FALSE;
-    int w=px(nodeExpanded_?220:64),h=px(nodeExpanded_?42:6);
+    int w=px(nodeExpanded_?expanded:64),h=px(nodeExpanded_?42:6);
     RECT old{}; GetWindowRect(overlay_,&old);
     if(!IsWindowVisible(overlay_) || old.left!=cx-w/2 || old.top!=bottom-h || old.right-old.left!=w) {
         SetWindowPos(overlay_,HWND_TOPMOST,cx-w/2,bottom-h,w,h,SWP_SHOWWINDOW|SWP_NOACTIVATE);
@@ -816,7 +821,14 @@ LRESULT CALLBACK App::OverlayProc(HWND window, UINT message, WPARAM wParam, LPAR
         else if(app->state_==State::Ready && app->nodeExpanded_) {
             int x=LOWORD(lParam);
             if(x<app->px(62)) app->command(app->language_=="auto"?LANGUAGE_EN:app->language_=="en"?LANGUAGE_BG:LANGUAGE);
-            else if(x>app->px(152)) app->command(IDM_DICTATOR_SHOW_STATUS);
+            else if(!app->latestText_.empty() && x>=app->px(152) && x<app->px(332)){
+                auto field=app->focus_.captureCurrentTarget(); std::wstring reason;
+                if(!field.password && field.foregroundWindow && field.processId!=GetCurrentProcessId()){
+                    bool sent=app->injector_.insertText(field,app->latestText_,app->window_,&reason);
+                    app->setStatus(sent?L"Paste sent. Check the selected field.":L"Transcript retained in History. "+reason);
+                }
+            }
+            else if(x>=app->px(152)) app->command(IDM_DICTATOR_SHOW_STATUS);
             else app->toggleRecording(app->focus_.captureCurrentTarget());
         } return 0;
     }
@@ -827,7 +839,9 @@ LRESULT CALLBACK App::OverlayProc(HWND window, UINT message, WPARAM wParam, LPAR
         const auto text = app->state_ == State::Recording ? std::wstring(L"Recording  /  Stop") : L"Transcribing  " + std::to_wstring(app->progress_.load()) + L"%";
         if(app->state_==State::Ready) {
             if(!app->nodeExpanded_) { HBRUSH b=CreateSolidBrush(YELLOW); FillRect(dc,&r,b); DeleteObject(b); }
-            else { SetTextColor(dc,YELLOW); std::wstring label=(app->language_=="auto"?std::wstring(L"Auto"):app->language_=="en"?L"EN":L"BG")+L"       Record       Open"; DrawTextW(dc,label.c_str(),-1,&r,DT_CENTER|DT_VCENTER|DT_SINGLELINE); }
+            else {SetTextColor(dc,YELLOW); auto item=[&](int a,int b,const wchar_t* t){RECT box{app->px(a),0,app->px(b),r.bottom}; DrawTextW(dc,t,-1,&box,DT_CENTER|DT_VCENTER|DT_SINGLELINE);};
+                item(0,62,app->language_=="auto"?L"Auto":app->language_=="en"?L"EN":L"BG");item(62,152,L"Record");
+                int end=152;if(!app->latestText_.empty()){item(152,332,L"Paste last transcript");end=332;}item(end,end+68,L"Open");}
         } else DrawTextW(dc,text.c_str(),-1,&r,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
         EndPaint(window,&p); return 0;
     }

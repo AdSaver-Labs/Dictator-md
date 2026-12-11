@@ -1,6 +1,22 @@
 param([Parameter(Mandatory)][int]$AppPid,[switch]$NonInteractive)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
+if (-not ('DictatorDashboard' -as [type])) {
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class DictatorDashboard {
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string cls,string title);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h,uint msg,IntPtr w,IntPtr l);
+    public static bool Close(int processId) {
+        var h=FindWindow("DictatorMDWindowsMainWindow",null); uint pid;
+        return h!=IntPtr.Zero && GetWindowThreadProcessId(h,out pid)!=0 && pid==processId
+            && PostMessage(h,0x10,IntPtr.Zero,IntPtr.Zero);
+    }
+}
+'@
+}
 $repo = 'https://api.github.com/repos/AdSaver-Labs/Dictator-md/releases/latest'
 $name = 'Dictator-md-windows-preview.zip'
 $closed = $false
@@ -30,7 +46,7 @@ try {
     $files = @(Get-ChildItem $stage -File | Where-Object { $_.Name -match '^(Dictator-md\.exe|ggml[-\w]*\.dll|whisper\.dll|Update\.ps1)$' })
     if (!(Test-Path (Join-Path $stage 'whisper.dll'))) { throw 'Incomplete release.' }
     foreach ($f in $files) { $old=Join-Path $dir $f.Name; if(Test-Path $old){Copy-Item $old $backup} }
-    if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000)) { throw 'Update cancelled; the running app was not replaced.' }
+    if (![DictatorDashboard]::Close($AppPid) -or !$app.WaitForExit(15000)) { throw 'Update cancelled; the running app was not replaced.' }
     $closed = $true
     foreach ($f in $files) { Copy-Item $f.FullName $dir -Force }
     $new = Start-Process $exe -PassThru

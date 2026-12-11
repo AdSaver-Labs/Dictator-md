@@ -538,6 +538,26 @@ final class DictationEngine {
         userFacingError = "Automatic undo is unavailable because the destination may have changed. Your text is in History."
     }
 
+    func pasteLastTranscript() {
+        guard state == .idle, !lastTranscription.isEmpty else { return }
+        let target = currentInsertionTarget()
+        guard !target.isSecure, let app = target.app, app.isActive,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
+            userFacingError = "Select an editable field in another app first."
+            return
+        }
+        let text = lastTranscription
+        let injector = textInjector
+        state = .typing
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let delivery = injector.insertWithDelivery(text: text, target: target)
+            await MainActor.run { [weak self] in
+                self?.userFacingError = Self.insertionMessage(for: delivery)
+                self?.state = .idle
+            }
+        }
+    }
+
     func copyLastTranscription() {
         guard !lastTranscription.isEmpty else { return }
         NSPasteboard.general.clearContents()
