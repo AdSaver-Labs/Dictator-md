@@ -100,6 +100,10 @@ int App::run(HINSTANCE instance, int showCommand) {
     ShowWindow(window_, showCommand == SW_SHOWDEFAULT ? SW_SHOWNORMAL : showCommand);
     UpdateWindow(window_);
     loadHistory();
+#ifdef DICTATOR_TESTING
+    // Seed a completed transcript only in the isolated UI test executable.
+    if (!history_.empty()) latestText_ = history_.front();
+#endif
     if (hotkeyChoice_) configureHotkey(hotkeyChoice_);
     SetTimer(window_, 1, 100, nullptr);
     MSG message{};
