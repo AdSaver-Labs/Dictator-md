@@ -181,7 +181,7 @@ void App::createControls() {
     add(172,1,L"EDIT",L"",WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL);
     SendMessageW(control(172),EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"Search dictations"));
     add(171,-1,L"BUTTON",L"Report a problem");
-    add(UPDATE,2,L"BUTTON",L"Open latest release");
+    add(UPDATE,2,L"BUTTON",L"Check and install update");
     holdMode_=GetPrivateProfileIntW(L"Settings",L"HoldToTalk",0,settingsPath_.c_str())!=0;
     setPage(model_.empty() ? 2 : 3);
     refresh();
@@ -652,7 +652,16 @@ void App::command(int id, int notification) {
             setStatus(e ? L"Session history cleared, but saved files could not be deleted." : L"History cleared.");
         } break;
     case MIC_SETTINGS: ShellExecuteW(window_,L"open",L"ms-settings:privacy-microphone",nullptr,nullptr,SW_SHOWNORMAL); break;
-    case UPDATE: ShellExecuteW(window_,L"open",L"https://github.com/AdSaver-Labs/Dictator-md/releases/latest",nullptr,nullptr,SW_SHOWNORMAL); break;
+    case UPDATE: {
+        if(state_!=State::Ready){setStatus(L"Finish recording or downloading before updating.");break;}
+        wchar_t exe[32768]{},system[MAX_PATH]{}; GetModuleFileNameW(nullptr,exe,32768); GetSystemDirectoryW(system,MAX_PATH);
+        auto script=std::filesystem::path(exe).parent_path()/L"Update.ps1";
+        if(!std::filesystem::exists(script)){setStatus(L"Update helper missing. Extract the entire release zip.");offerReport(L"Update");break;}
+        auto powershell=std::filesystem::path(system)/L"WindowsPowerShell/v1.0/powershell.exe";
+        auto args=L"-NoProfile -File \""+script.wstring()+L"\" -AppPid "+std::to_wstring(GetCurrentProcessId());
+        if(reinterpret_cast<INT_PTR>(ShellExecuteW(window_,L"open",powershell.c_str(),args.c_str(),nullptr,SW_SHOWNORMAL))<=32){setStatus(L"Windows could not start the updater.");offerReport(L"Update");}
+        break;
+    }
     case IDM_DICTATOR_SHOW_STATUS: ShowWindow(window_,SW_RESTORE); SetForegroundWindow(window_); break;
     case IDM_DICTATOR_EXIT: PostMessageW(window_,WM_CLOSE,0,0); break;
     default: configureHotkey(id); break;

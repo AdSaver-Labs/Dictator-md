@@ -205,3 +205,4 @@ jobs:
           path: |
             build/windows/Dictator-md.exe
             build/windows/*.dll
+            build/windows/Update.ps1

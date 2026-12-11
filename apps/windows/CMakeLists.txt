@@ -109,6 +109,7 @@ add_test(NAME WindowsUI150 COMMAND WindowsTests --ui "$<TARGET_FILE:WindowsUITes
 set_tests_properties(WindowsUI125 PROPERTIES ENVIRONMENT "DICTATOR_TEST_DPI=120")
 set_tests_properties(WindowsUI150 PROPERTIES ENVIRONMENT "DICTATOR_TEST_DPI=144")
 set_tests_properties(WindowsCore WindowsUI WindowsUI125 WindowsUI150 PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE)
+configure_file(resources/Update.ps1 ${CMAKE_BINARY_DIR}/Update.ps1 COPYONLY)
 add_custom_target(windows_runtime ALL
   COMMAND ${CMAKE_COMMAND} -E copy_directory "$<TARGET_FILE_DIR:whisper>" "$<TARGET_FILE_DIR:DictatorMDWindows>"
   DEPENDS DictatorMDWindows WindowsTests WindowsUITestApp)

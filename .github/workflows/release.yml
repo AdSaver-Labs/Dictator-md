@@ -91,6 +91,7 @@ jobs:
           Copy-Item build/windows/Dictator-md.exe build/windows-package/Dictator-md.exe
           Copy-Item build/windows/*.dll build/windows-package/
           Copy-Item apps/windows/README.md build/windows-package/README-Windows.md
+          Copy-Item apps/windows/resources/Update.ps1 build/windows-package/
           Copy-Item LICENSE build/windows-package/LICENSE.txt
           Copy-Item whisper.cpp/LICENSE build/windows-package/LICENSE-whisper.txt
           Copy-Item apps/windows/resources/LICENSE-miniaudio.txt build/windows-package/
