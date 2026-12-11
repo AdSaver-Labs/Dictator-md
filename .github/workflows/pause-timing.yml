@@ -1,7 +1,7 @@
 name: Pause timing experiment
 on:
   push:
-    branches: [codex/pause-timing]
+    branches: [codex/resident-hotkey-timing]
 permissions:
   contents: read
 jobs:
@@ -29,11 +29,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: fleurs-bg-cc-by-4
-      - run: cmake -S whisper.cpp -B bench -DWHISPER_BUILD_TESTS=OFF -DGGML_NATIVE=OFF
-      - run: cmake --build bench --config Release --target whisper-cli --parallel 3
+      - uses: ilammy/msvc-dev-cmd@v1
+      - run: cmake -S apps/windows -B bench -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build bench
       - shell: pwsh
         run: |
           curl.exe -fsSL --retry 3 https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin -o model.bin
           if ($LASTEXITCODE) {throw 'model unavailable'}
-          $cli=(Get-ChildItem bench -Recurse -Filter whisper-cli.exe | Select-Object -First 1).FullName
-          python scripts/pause-timing.py $cli model.bin whisper.cpp/samples/jfk.wav bg.wav timing
+          bench/WindowsTests.exe --timing "$pwd/bench/WindowsUITestApp.exe" model.bin whisper.cpp/samples/jfk.wav bg.wav

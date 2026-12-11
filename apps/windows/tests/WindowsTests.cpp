@@ -305,7 +305,30 @@ int wmain(int argc,wchar_t** argv) {
     CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     int status=0;
     try {
-        if (argc>=3 && std::wstring(argv[1])==L"--ui") ui(argv[2]);
+        if(argc==6 && std::wstring(argv[1])==L"--timing"){
+            auto dir=std::filesystem::absolute(L"timing-data");std::filesystem::create_directories(dir);
+            SetEnvironmentVariableW(L"DICTATOR_TEST_DATA",dir.c_str());
+            auto ini=dir/L"settings.ini";
+            WritePrivateProfileStringW(L"Settings",L"Model",std::filesystem::absolute(argv[3]).c_str(),ini.c_str());
+            WritePrivateProfileStringW(L"Settings",L"HoldToTalk",L"1",ini.c_str());
+            Process app,edit;app.start(L"\""+std::wstring(argv[2])+L"\"",L"DictatorMDWindowsTestWindow",L"Dictator-md");
+            edit.start(L"\""+std::wstring(argv[0])+L"\" --editor timing",L"DictatorTestEditor",L"timing");
+            SendMessageW(app.window,WM_COMMAND,40003,0);
+            auto en=wav(argv[4]),bg=wav(argv[5]);auto mixed=bg;mixed.insert(mixed.end(),en.begin(),en.end());
+            auto key=[](bool up){INPUT i{};i.type=INPUT_KEYBOARD;i.ki.wVk=VK_RMENU;i.ki.dwFlags=KEYEVENTF_EXTENDEDKEY|(up?KEYEVENTF_KEYUP:0);i.ki.dwExtraInfo=0xD1C7;check(SendInput(1,&i,sizeof(i))==1,"right alt edge");};
+            for(int n=0;n<10;++n){
+                int k=n?(n-1)%3:0; auto &clip=k==0?en:k==1?bg:mixed;
+                {std::ofstream f(dir/L"timing.f32",std::ios::binary);f.write(reinterpret_cast<const char*>(clip.data()),clip.size()*sizeof(float));}
+                SendMessageW(app.window,WM_COMMAND,k==0?142:k==1?143:112,0);
+                HWND field=GetDlgItem(edit.window,1);SetWindowTextW(field,L"prefix ");edit.focus();key(false);pump(450);
+                check(text(GetDlgItem(app.window,113))==L"Stop and transcribe","global shortcut started recording");
+                auto start=GetTickCount64();key(true);
+                std::wstring value;
+                do {value=text(field);if(value.size()>7)break;pump(10);}while(GetTickCount64()-start<180000);
+                check(value.size()>7,"external editor received text");
+                std::cout<<"TIMING "<<n<<" language "<<k<<" ms "<<(GetTickCount64()-start)<<" transcript "<<toUtf8(value.substr(7))<<std::endl;pump(350);
+            }
+        }else if (argc>=3 && std::wstring(argv[1])==L"--ui") ui(argv[2]);
         else if (argc>=3 && (std::wstring(argv[1])==L"--download" || std::wstring(argv[1])==L"--download-medium")) {
             std::atomic<bool> cancel{false}; std::atomic<int> progress{0}; std::wstring error;
             check(downloadModel(argv[2],cancel,progress,error,std::wstring(argv[1])==L"--download-medium" ? ModelTier::Medium : ModelTier::Small),"production model downloader size and SHA256 verification");

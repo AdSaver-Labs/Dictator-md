@@ -417,6 +417,13 @@ void App::toggleRecording(FocusTarget target) {
     if (setupDialog_) return;
     if (state_ == State::Recording) {
         audio_ = capture_.stop();
+#ifdef DICTATOR_TESTING
+        std::ifstream fixture(dataDir_ / L"timing.f32",std::ios::binary|std::ios::ate);
+        if(fixture && fixture.tellg()>0 && fixture.tellg()<32000000) {
+            audio_.resize(static_cast<size_t>(fixture.tellg())/sizeof(float));
+            fixture.seekg(0);fixture.read(reinterpret_cast<char*>(audio_.data()),audio_.size()*sizeof(float));
+        }
+#endif
         MessageBeep(MB_OK);
         beginTranscription();
         return;
