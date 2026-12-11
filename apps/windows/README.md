@@ -58,4 +58,10 @@ UI tests compile the same interface/controller with a separate test window ident
 
 ## Remaining Parity Gaps
 
-Windows does not yet include the Mac analytics dashboard, personal vocabulary/learning, advanced bilingual review policy, custom key recorder, push-to-talk mode, installer, signed distribution or one-click automatic updater. The release button opens GitHub; it does not install updates. These are separate from the real recording/transcription path provided here.
+The parity candidate adds Dashboard activity periods and a month calendar, searchable History, vocabulary hints and explicit corrections. Repeated capitalized terms from earlier transcripts can be reviewed and saved locally. This is vocabulary personalization, not model training.
+
+Choose a single key in Settings and select Hold for hold/release or double-tap hands-free recording. Escape cancels key selection. Test international keyboards with their real AltGr combinations. Timing assertions in CI do not replace physical hardware tests.
+
+Check and install update uses the official GitHub release digest, stages the Windows zip and preserves the previous binaries for rollback. It requires a writable application directory and permission to run the bundled PowerShell helper. No administrator privileges or policy bypass is requested.
+
+Report a problem opens an optional public GitHub draft after confirmation. Only an allowlisted category is included. No automatic telemetry or crash-dump upload. Advanced Mac bilingual review, signed distribution and full visual parity are not claimed.

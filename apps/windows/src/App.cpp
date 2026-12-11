@@ -183,7 +183,7 @@ void App::createControls() {
     add(IDM_DICTATOR_CLEAR_HOTKEY,2,L"BUTTON",L"Clear shortcut");
     add(HISTORY_SAVE,2,L"BUTTON",L"Save history on this device: Off");
     add(MIC_SETTINGS,2,L"BUTTON",L"Microphone permissions");
-    add(173,4,L"BUTTON",L"No suggested terms"); 
+    add(173,4,L"BUTTON",L"No suggested terms");
     add(172,1,L"EDIT",L"",WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL);
     SendMessageW(control(172),EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"Search dictations"));
     add(174,2,L"BUTTON",L"Choose key...");
