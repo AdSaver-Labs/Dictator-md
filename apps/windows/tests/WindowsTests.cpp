@@ -324,7 +324,10 @@ int wmain(int argc,wchar_t** argv) {
                 check(text(GetDlgItem(app.window,113))==L"Stop and transcribe","global shortcut started recording");
                 auto start=GetTickCount64();key(true);
                 std::wstring value;
-                do {value=text(field);if(value.size()>7)break;pump(10);}while(GetTickCount64()-start<180000);
+                do {value=text(field);if(value.size()>7)break;pump(10);
+                    if(GetTickCount64()-start>2000 && text(GetDlgItem(app.window,113))==L"Start recording")break;
+                }while(GetTickCount64()-start<90000);
+                if(value.size()<=7)std::cerr<<"No delivery. App status: "<<toUtf8(text(GetDlgItem(app.window,111)))<<" transcript: "<<toUtf8(text(GetDlgItem(app.window,116)))<<std::endl;
                 check(value.size()>7,"external editor received text");
                 std::cout<<"TIMING "<<n<<" language "<<k<<" ms "<<(GetTickCount64()-start)<<" transcript "<<toUtf8(value.substr(7))<<std::endl;pump(350);
             }
