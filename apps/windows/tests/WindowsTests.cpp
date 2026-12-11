@@ -261,6 +261,10 @@ void ui(const std::wstring& exe) {
 }
 }
 
+static_assert(!matchesDoubleTap(0,0));
+static_assert(matchesDoubleTap(1010,1009));
+static_assert(matchesDoubleTap(1010,1010));
+static_assert(!matchesDoubleTap(1010,1011));
 int wmain(int argc,wchar_t** argv) {
     SetUnhandledExceptionFilter(reportCrash);
     if (argc>=3 && std::wstring(argv[1])==L"--editor") return editor(argv[2]);

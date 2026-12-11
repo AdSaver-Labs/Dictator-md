@@ -97,6 +97,10 @@ Release asset:
 
 - `Dictator-md.dmg`
 
+### Error reporting standard
+
+Offer recoverable operational failures a nonblocking, optional reporting action. Never steal the dictation destination's focus. Use allowlisted categories; do not attach transcripts, clipboard, audio, paths, identifiers or raw logs. Explain the destination and visibility, require affirmative consent before opening an external draft, and let the user review and submit it. Never send on dismissal. Do not treat cancellation or protected-field refusal as a crash.
+
 ### Windows
 
 Windows now has a functional local dictation path, with hardware acceptance and full Mac feature parity tracked separately.

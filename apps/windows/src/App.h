@@ -35,6 +35,8 @@ private:
     void paintDashboard(HDC dc);
     void positionNode();
     void recordActivity();
+    void offerReport(const wchar_t* category);
+    std::wstring reportCategory_;
     void updatePeriod();
     int period_=1;
     long long rangeWords_=0,rangeSeconds_=0,rangeCaptures_=0;

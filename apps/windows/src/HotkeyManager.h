@@ -3,6 +3,9 @@
 #include <windows.h>
 #include <string>
 
+constexpr bool matchesDoubleTap(unsigned long long deadline,unsigned long long now) {
+    return deadline!=0 && now<=deadline;
+}
 class HotkeyManager {
 public:
     bool registerRightAlt(HWND window);

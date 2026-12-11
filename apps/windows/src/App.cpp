@@ -177,6 +177,9 @@ void App::createControls() {
     add(IDM_DICTATOR_CLEAR_HOTKEY,2,L"BUTTON",L"Clear shortcut");
     add(HISTORY_SAVE,2,L"BUTTON",L"Save history on this device: Off");
     add(MIC_SETTINGS,2,L"BUTTON",L"Microphone permissions");
+    add(172,1,L"EDIT",L"",WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL);
+    SendMessageW(control(172),EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"Search dictations"));
+    add(171,-1,L"BUTTON",L"Report a problem");
     add(UPDATE,2,L"BUTTON",L"Open latest release");
     holdMode_=GetPrivateProfileIntW(L"Settings",L"HoldToTalk",0,settingsPath_.c_str())!=0;
     setPage(model_.empty() ? 2 : 3);
@@ -191,6 +194,7 @@ void App::layout() {
     auto place = [&](int id,int x,int y,int w,int h) { MoveWindow(control(id),px(x),px(y),px(w),px(h),TRUE); };
     place(161,x+width-148,30,148,220); place(163,x+width-148,30,148,220);
     place(164,x,122,width,28); place(165,x,252,width,30);
+    place(171,16,408,left-32,36);
     place(105,16,362,left-32,40);
     place(150,x,155,width,32); place(151,x,196,width,r.bottom-284); place(152,x,r.bottom-66,width,42);
     place(104,16,170,left-32,40);
@@ -207,7 +211,7 @@ void App::layout() {
     place(METER,x,264,width,6);
     place(TEXT,x,292,width,std::max(80L,r.bottom-382));
     place(COPY,x,r.bottom-68,(width-12)/2,42); place(RETRY,x+(width-12)/2+12,r.bottom-68,(width-12)/2,42);
-    place(HISTORY_LIST,x,154,width,134);
+    place(172,x,154,width,28); place(HISTORY_LIST,x,189,width,99);
     place(HISTORY_TEXT,x,304,width,std::max(80L,r.bottom-394));
     place(HISTORY_COPY,x,r.bottom-68,(width-12)/2,42); place(HISTORY_CLEAR,x+(width-12)/2+12,r.bottom-68,(width-12)/2,42);
     place(MODEL_LABEL,x,154,width,70);
@@ -233,6 +237,10 @@ void App::setPage(int page) {
 }
 void App::setStatus(const std::wstring& text) { SetWindowTextW(control(STATUS),text.c_str()); }
 
+void App::offerReport(const wchar_t* category) {
+    reportCategory_=category;
+    SetWindowTextW(control(171),L"Report this issue?");
+}
 void App::refresh() {
     const bool idle = state_ == State::Ready;
     SetWindowTextW(control(146),state_==State::Recording?L"Stop and transcribe":L"Start recording"); EnableWindow(control(146),idle || state_==State::Recording);
@@ -396,7 +404,7 @@ void App::toggleRecording(FocusTarget target) {
     target_ = target;
     target_.clipboardSequence = GetClipboardSequenceNumber();
     std::wstring error;
-    try { if (!capture_.start(error)) { setStatus(error); return; } }
+    try { if (!capture_.start(error)) { setStatus(error); offerReport(L"Microphone"); return; } }
     catch (...) { setStatus(L"Not enough resources to start recording. Close unused apps and try again."); return; }
     audio_.clear();
     state_ = State::Recording; started_ = GetTickCount64();
@@ -470,7 +478,7 @@ void App::finishWork() {
     state_ = State::Ready;
     if (closing_) { DestroyWindow(window_); return; }
     if (result_.cancelled || cancel_) { if (!downloading) audio_.clear(); setStatus(L"Cancelled. Previous transcripts are unchanged."); }
-    else if (!result_.error.empty()) setStatus(result_.error);
+    else if (!result_.error.empty()) {setStatus(result_.error);offerReport(downloading?L"Model-download":L"Transcription");}
     else if (downloading) {
         model_ = result_.text; saveSettings(); setPage(0); setStatus(L"Model ready. Choose a language and start recording.");
     } else if (!result_.text.empty()) {
@@ -484,6 +492,7 @@ void App::finishWork() {
         setStatus(sent ? L"Paste sent to the original field. Your transcript is also available below and in History."
                       : L"Transcript ready. " + reason + L" Use Copy transcript or History.");
         if (!saved) setStatus(L"Transcript retained in this session, but disk history could not be saved. Copy it before closing the app.");
+        if(!saved) offerReport(L"History"); else if(!sent && target_.foregroundWindow) offerReport(L"Paste");
         audio_.clear();
         MessageBeep(MB_OK);
     }
@@ -523,7 +532,8 @@ bool App::remember(const std::wstring& text) {
     history_.insert(history_.begin(),text);
     std::wstring preview = text.substr(0,100);
     std::replace(preview.begin(),preview.end(),L'\n',L' ');
-    SendMessageW(control(HISTORY_LIST),LB_INSERTSTRING,0,reinterpret_cast<LPARAM>(preview.c_str()));
+    if(windowText(control(172)).empty()) SendMessageW(control(HISTORY_LIST),LB_INSERTSTRING,0,reinterpret_cast<LPARAM>(preview.c_str()));
+    else command(172,EN_CHANGE);
     if (saveHistory_) {
         try {
             std::filesystem::create_directories(dataDir_ / L"History");
@@ -561,6 +571,17 @@ void App::command(int id, int notification) {
         if(notification==CBN_SELCHANGE) { auto selected=SendMessageW(control(id),CB_GETCURSEL,0,0);
             if(selected>=0 && selected<=5) {period_=static_cast<int>(selected); updatePeriod();} }
         break;
+    case 171: {
+        const auto category=reportCategory_.empty()?std::wstring(L"General"):reportCategory_;
+        auto preview=L"Open a public GitHub issue draft?\n\nIncluded: Windows / "+category+
+            L"\n\nNo audio, transcript, clipboard, logs or device identifiers are included. Review the draft on GitHub before submitting.";
+        if(MessageBoxW(window_,preview.c_str(),L"Report a problem",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)==IDYES) {
+            auto url=L"https://github.com/AdSaver-Labs/Dictator-md/issues/new?title=Windows%20-%20"+category;
+            if(reinterpret_cast<INT_PTR>(ShellExecuteW(window_,L"open",url.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)
+                setStatus(L"Browser unavailable. Open the Dictator-md GitHub Issues page to report this problem.");
+        }
+        break;
+    }
     case 105: setPage(4); break;
     case 152: {
         auto updated=windowText(control(151)); auto tmp=dataDir_/L"vocabulary.tmp";
@@ -587,9 +608,20 @@ void App::command(int id, int notification) {
     case DOWNLOAD: if (state_ == State::Downloading) cancelWork(); else download(); break;
     case BROWSE: selectModel(); break;
     case HISTORY_SAVE: saveHistory_ = !saveHistory_; saveSettings(); refresh(); break;
+    case 172: if(notification==EN_CHANGE) {
+        auto query=windowText(control(172)); HWND list=control(HISTORY_LIST);
+        SendMessageW(list,LB_RESETCONTENT,0,0); SetWindowTextW(control(HISTORY_TEXT),L"");
+        for(size_t i=0;i<history_.size();++i){
+            auto& entry=history_[i];
+            if(!query.empty() && FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|NORM_IGNORECASE,entry.c_str(),-1,query.c_str(),-1,nullptr,nullptr,nullptr,0)<0) continue;
+            auto preview=entry.substr(0,100); auto row=SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(preview.c_str()));
+            SendMessageW(list,LB_SETITEMDATA,row,i);
+        }
+    } break;
     case HISTORY_LIST: if (notification == LBN_SELCHANGE) {
         const auto index = static_cast<size_t>(SendMessageW(control(HISTORY_LIST),LB_GETCURSEL,0,0));
-        if (index < history_.size()) SetWindowTextW(control(HISTORY_TEXT),history_[index].c_str());
+        auto source=windowText(control(172)).empty()?index:static_cast<size_t>(SendMessageW(control(HISTORY_LIST),LB_GETITEMDATA,index,0));
+        if (source < history_.size()) SetWindowTextW(control(HISTORY_TEXT),history_[source].c_str());
     } break;
     case HISTORY_COPY: setStatus(TextInjector::putUnicodeTextOnClipboard(windowText(control(HISTORY_TEXT)),window_) ? L"Copied." : L"Select a transcript first, or retry if the clipboard is busy."); break;
     case HISTORY_CLEAR:
@@ -652,7 +684,7 @@ LRESULT CALLBACK App::WindowProc(HWND window, UINT message, WPARAM wParam, LPARA
         if(app->holdMode_ && app->state_==State::Recording && app->latched_) {
             app->latched_=false; app->toggleRecording({}); return 0;
         }
-        if(app->holdMode_ && app->state_==State::Recording && app->pendingRelease_) {
+        if(app->holdMode_ && app->state_==State::Recording && matchesDoubleTap(app->pendingRelease_,GetTickCount64())) {
             app->pendingRelease_=0; app->latched_=true; return 0;
         }
         if(app->holdMode_ && !app->held_ && app->state_==State::Ready && !app->setupDialog_) {
