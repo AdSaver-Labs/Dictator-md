@@ -2529,6 +2529,10 @@ private struct ModelSection: View {
     var body: some View {
         VStack(spacing: 14) {
             // Recommended quantized models
+            let lab = URL(fileURLWithPath: "/Applications/Dictator-md Model Lab.app")
+            if FileManager.default.fileExists(atPath: lab.path) {
+                Button("Compare Whisper Large v3 and BGmASR…") { NSWorkspace.shared.open(lab) }
+            }
             CardHeader("Recommended (Quantized)", subtitle: "Smaller, faster, near-identical accuracy")
 
             ForEach(ModelManager.ModelInfo.recommended) { model in
@@ -2577,7 +2581,7 @@ private struct ModelSection: View {
             // Full precision models (collapsible)
             DisclosureGroup {
                 VStack(spacing: 10) {
-                    ForEach([ModelManager.ModelInfo.baseEn, .smallEn, .mediumEn]) { model in
+                    ForEach([ModelManager.ModelInfo.largeV3, .baseEn, .smallEn, .mediumEn]) { model in
                         modelCard(model)
                     }
                 }

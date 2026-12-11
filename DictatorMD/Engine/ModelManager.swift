@@ -41,6 +41,12 @@ final class ModelManager: ObservableObject, @unchecked Sendable {
             url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.bin")!,
             isQuantized: false
         )
+        static let largeV3 = ModelInfo(
+            name: "Whisper Large v3 (Multilingual)", fileName: "ggml-large-v3.bin",
+            size: "3.1 GB", speed: "Slower", accuracy: "Multilingual",
+            url: URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3.bin")!,
+            isQuantized: false
+        )
         static let baseEn = ModelInfo(
             name: "Base (English)", fileName: "ggml-base.en.bin",
             size: "142 MB", speed: "Fastest", accuracy: "Good",
@@ -109,7 +115,7 @@ final class ModelManager: ObservableObject, @unchecked Sendable {
         static let all: [ModelInfo] = [
             baseQ5, smallQ5, mediumQ5,
             baseEnQ5, smallEnQ5, mediumEnQ5,
-            base, small, medium,
+            base, small, medium, largeV3,
             baseEn, smallEn, mediumEn
         ]
         static let recommended: [ModelInfo] = [baseQ5, smallQ5, mediumQ5, smallEnQ5]
@@ -129,6 +135,7 @@ final class ModelManager: ObservableObject, @unchecked Sendable {
             downloaded.first { $0.fileName == info.fileName }
         }
 
+        if downloadedSelected?.id == ModelInfo.largeV3.id { return downloadedSelected }
         switch language {
         case .english:
             return downloadedSelected
