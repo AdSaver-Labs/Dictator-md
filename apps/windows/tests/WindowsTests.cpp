@@ -328,7 +328,7 @@ int wmain(int argc,wchar_t** argv) {
                 auto start=GetTickCount64();key(true);
                 std::wstring value;
                 do {value=text(field);if(value.size()>7)break;pump(10);
-                    if(GetTickCount64()-start>2000 && text(GetDlgItem(app.window,113))==L"Start recording")break;
+                    if(GetTickCount64()-start>2000 && !text(GetDlgItem(app.window,116)).empty() && text(GetDlgItem(app.window,111)).find(L"Use Copy transcript")!=std::wstring::npos)break;
                 }while(GetTickCount64()-start<90000);
                 if(value.size()<=7)std::cerr<<"No delivery. App status: "<<toUtf8(text(GetDlgItem(app.window,111)))<<" transcript: "<<toUtf8(text(GetDlgItem(app.window,116)))<<std::endl;
                 check(value.size()>7,"external editor received text");
